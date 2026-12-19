@@ -1,0 +1,61 @@
+dialog:has(#preferences) {
+  width:min(724px,95vw); max-height:94dvh; padding:0;
+  background:var(--background); border:1px solid var(--line); border-radius:21px;
+}
+dialog:has(#preferences)::backdrop { backdrop-filter:blur(5px); background:light-dark(#17182c42,#060813a1) }
+dialog:has(#preferences) > header { margin:0; padding:13px 15px 13px 18px; border-bottom:1px solid var(--line) }
+#preferences { display:grid; grid-template-columns:172px minmax(0,1fr); min-height:min(398px,75dvh) }
+#preferences nav { display:block; margin:0; padding:18px 10px; background:var(--subtle); border-right:1px solid var(--line) }
+#preferences nav button { width:100%; min-height:38px; justify-content:start; gap:11px; padding:8px 11px; font-size:13px; font-weight:500; margin:0 0 3px }
+#preferences button[aria-pressed=true] { color:var(--ink); background:light-dark(#fff,#363944); box-shadow:0 1px 5px #0001 }
+#preferences button[aria-pressed=true] .icon { color:var(--link) }
+#preferences > section { padding:24px 28px; min-width:0 }
+#preferences h3 { margin:0; font-size:19px; font-weight:620; letter-spacing:-.03em }
+.vista {
+  --zenith:light-dark(#75beff,#101b44); --dusk:light-dark(#fff2c2,#ad97e7);
+  --sun:light-dark(#fff8c0,#fdfaff); --far:light-dark(#8aafbe,#635ba4);
+  --ridge:light-dark(#588599,#39457d); --lake:light-dark(#8dc5db,#767dc0); --near:light-dark(#28505d,#1b2246);
+  height:166px; margin:18px 0 12px; position:relative; border-radius:14px; overflow:hidden;
+}
+.vista > svg:first-child { width:100%; height:100% }
+.vista .ion-bot { position:absolute; width:124px; height:124px; left:calc(50% - 62px); top:calc(48% - 62px) }
+.vista:hover .grin { opacity:1 }
+.vista:hover .eyes { opacity:0 }
+@media(prefers-reduced-motion:no-preference) {
+  .vista .ion-bot { animation:ion-float 5s ease-in-out infinite }
+  .vista .eyes { animation:ion-blink 4.5s infinite }
+}
+[data-static] :is(.ion-bot,.ion-bot *) { animation:none !important; transition:none !important }
+#preferences .schemes { display:flex; background:var(--subtle); padding:4px; border-radius:12px; gap:3px; border:1px solid var(--line) }
+.schemes button { flex:1; font-weight:500; color:var(--secondary); font-size:13px }
+#preferences .motion-switch { display:flex; align-items:center; justify-content:space-between; color:var(--ink); font-size:14px; margin:22px 0 0; cursor:pointer }
+#animate { appearance:none; padding:0; margin:0; height:22px; width:38px; border:none; background:var(--field-line); border-radius:15px; cursor:pointer }
+#animate:checked { background:light-dark(#355ecb,#6188eb) }
+#animate::after { content:''; display:block; margin:3px; width:16px; height:16px; border-radius:50%; background:white; box-shadow:0 1px 3px #0003 }
+#animate:checked::after { transform:translateX(16px) }
+#server .server-info { padding:18px; border:1px solid var(--line); border-radius:14px; margin:18px 0 12px; background:var(--surface) }
+#server .server-info p { margin:6px 0 0; color:var(--secondary); font-size:13px }
+#server .server-info strong { display:inline-block; max-width:100%; overflow-wrap:anywhere }
+#server .server-info span:before { content:''; display:inline-block; border-radius:50%; width:7px; height:7px; margin:0 6px 1px 0; background:currentColor }
+#server .option { min-height:40px; font-size:14px; gap:12px }
+#server .option .icon { color:var(--secondary) }
+@media(max-width:700px) {
+  #preferences { display:block; min-height:0 }
+  #preferences nav { display:flex; border:0; padding:6px }
+  #preferences nav button { margin:0; justify-content:center; padding:4px; gap:5px }
+  #preferences > section { padding:16px }
+}
+@media(max-height:540px) {
+  #preferences > section { padding-block:12px }
+  .vista { height:118px; margin:10px 0 }
+  dialog:has(#preferences) > header { padding-block:6px }
+}
+@media(max-width:440px) {
+  #preferences nav button .icon { display:none }
+  #preferences > section { padding:12px }
+  .schemes button { padding:4px; gap:4px }
+}
+@media(max-width:500px) {
+  #server .server-info span { display:block; float:none; margin:4px 0 }
+  #server .server-info { padding:12px; margin:10px 0 }
+}

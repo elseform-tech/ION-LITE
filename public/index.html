@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ion</title>
+  <script src="/theme.js"></script>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/detail.css">
+  <link rel="stylesheet" href="/motion.css">
+  <link rel="stylesheet" href="/requests.css">
+  <link rel="stylesheet" href="/activity.css">
+  <link rel="stylesheet" href="/controls.css">
+  <link rel="stylesheet" href="/settings.css">
+  <link rel="stylesheet" href="/response.css">
+  <link rel="stylesheet" href="/diagram.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body class="first-run">
+  <div id="shade"></div>
+  <aside id="sidebar" aria-label="Workspace">
+    <header><span id="brand"><span id="logo"></span>ion</span><button aria-label="Close sidebar" data-icon="layout-sidebar" data-action="toggle"></button></header>
+    <nav aria-label="Chat actions">
+      <button data-action="new"><i data-icon="edit"></i>New chat</button>
+      <button data-action="search" aria-label="Search chats" data-icon="search"></button>
+    </nav>
+    <div id="views" role="group" aria-label="Sidebar view">
+      <button data-view="recent" aria-controls="recent" aria-pressed="true">Chats</button>
+      <button data-view="people" aria-controls="people" aria-pressed="false">Team</button>
+    </div>
+    <section id="people" aria-label="Team" hidden>
+      <div id="team"></div>
+      <div id="add-team"><button data-action="add-department" aria-label="Add department"><i data-icon="folder-plus"></i>Department</button><button data-action="add" aria-label="Add bot"><i data-icon="plus"></i>Ion</button></div>
+    </section>
+    <section id="recent" aria-label="Chats">
+      <button id="live-team" data-action="live-team" hidden></button>
+      <div id="tasks"></div>
+      <button id="archive" data-action="archive" hidden></button>
+    </section>
+    <button class="settings" data-action="settings"><i data-icon="settings"></i>Settings</button>
+  </aside>
+  <main class="empty">
+    <header>
+      <button id="initial-settings" aria-label="Settings" data-icon="settings" data-action="settings"></button>
+      <button id="open" data-action="toggle" aria-label="Open sidebar" data-icon="layout-sidebar"></button>
+      <button id="project" data-action="projects" aria-label="Switch project" aria-haspopup="dialog"></button>
+      <div id="handoffs" role="group" aria-label="Task participants"></div>
+      <button id="stop" hidden form="composer" formnovalidate aria-label="Stop task" data-icon="player-stop"></button>
+      <button id="fresh" data-icon="edit" aria-label="New task" data-action="new"></button>
+    </header>
+    <div id="workspace">
+      <div id="thread" tabindex="0" aria-label="Task history"><button id="older" hidden>Earlier messages</button><div id="messages"></div></div>
+      <div id="welcome">
+        <div id="orbit"></div>
+        <h1>What’s next?</h1>
+      </div>
+      <div id="dock">
+        <button id="waiting" hidden></button>
+        <button id="busy" hidden></button>
+        <button id="restore" data-action="restore" hidden><i data-icon="archive-off"></i>Restore chat</button>
+        <button id="first" class="primary" data-action="folder"><i data-icon="folder-plus"></i>Open project</button>
+        <div id="requests"></div>
+        <form id="composer">
+          <div id="mentions" role="listbox" aria-label="Team members" hidden></div>
+          <textarea rows="1" id="prompt" aria-controls="mentions" aria-autocomplete="list" aria-haspopup="listbox" aria-label="Message Ion" placeholder="Message Ion" maxlength="32000" required></textarea>
+          <div class="tools">
+            <button type="button" aria-label="Mention a bot" data-action="mention" data-icon="at"></button>
+            <button type="button" id="access" data-action="access" aria-haspopup="dialog"></button>
+            <div id="inference">
+              <select id="model" aria-label="Chief model" title="Chief model" disabled><option>Model</option></select>
+              <select id="effort" aria-label="Chief reasoning effort" title="Chief reasoning effort" disabled><option>Effort</option></select>
+            </div>
+            <button id="send" disabled data-icon="arrow-up" aria-label="Send"></button>
+          </div>
+        </form>
+        <button id="setup" type="button" hidden></button>
+        <div id="notice" role="alert"></div>
+        <div id="saveError" class="error" role="alert"></div>
+      </div>
+    </div>
+  </main>
+  <dialog id="dialog" aria-labelledby="modalTitle"></dialog>
+</body>
+</html>

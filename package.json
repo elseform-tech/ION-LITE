@@ -1,0 +1,28 @@
+{
+  "name": "ion-lite",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "build": "node package.mjs",
+    "test:ui": "electron ui-smoke.cjs"
+  },
+  "dependencies": {
+    "@highlightjs/cdn-assets": "^11.13.0",
+    "@tabler/icons": "^3.59.0",
+    "dompurify": "^3.4.16",
+    "marked": "^16.4.2",
+    "mermaid": "^11.17.2"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.2"
+  },
+  "version": "0.1.0",
+  "productName": "Ion",
+  "main": "desktop.mjs"
+}

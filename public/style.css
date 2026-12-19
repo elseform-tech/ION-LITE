@@ -1,0 +1,186 @@
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#fdfdfc, #191a1e);
+  --surface: light-dark(white, #23252b);
+  --subtle: light-dark(#f5f5f4, #202127);
+  --field-line: light-dark(#d8d8db, #525661);
+  --link: light-dark(#3159ba, var(--blue));
+  --secondary: light-dark(#62656d, #b9bfcb);
+  --ink: light-dark(#212225, #eceef3);
+  --muted: light-dark(#71737a, #a9afb9);
+  --line: light-dark(#e6e6e5, #34363f);
+  --blue: light-dark(#416ce5, #93b4ff);
+  --hover: light-dark(rgb(25 28 36 / 5%), rgb(255 255 255 / 7%));
+  --content: 700px;
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--background);
+  -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+#shade, #open { display: none }
+body { margin: 0; display: flex; height: 100dvh; overflow: hidden }
+button, textarea, input, select { font: inherit; color: inherit }
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+button:disabled { cursor: default }
+button:enabled:hover { background-color: var(--hover) }
+button:enabled:active { background-color: light-dark(rgb(25 28 36 / 9%), rgb(255 255 255 / 13%)) }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px }
+.icon { display: block; width: 18px; height: 18px; flex: none }
+i[data-icon] { display: inline-flex }
+:where(#sidebar, main) > header {
+  display: flex;
+  align-items: center;
+  flex: 0 0 60px;
+  gap: 4px;
+  padding: 0 18px;
+}
+header > button, h2 button, .tools button { color: var(--muted) }
+header > button:hover, h2 button:hover, .tools button:hover { color: var(--ink) }
+
+#sidebar {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 244px;
+  background: light-dark(#f4f4f3, #141519);
+  border-right: 1px solid var(--line);
+  padding: 0 12px 20px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+#sidebar > header { justify-content: space-between; padding: 0 2px 0 6px }
+#brand { display: flex; align-items: center; gap: 6px; font-size: 21px; font-weight: 630; letter-spacing: -.05em }
+#logo, .face { display: flex; width: 30px; height: 30px; flex: none }
+#logo svg, .face svg { width: 100%; height: 100% }
+nav { display:flex; align-items:center; margin:4px 0 14px }
+nav [data-action=search] { width:38px; flex:none }
+#views { display:flex; padding:3px; border-radius:11px; background:light-dark(#e9e9e8, #1f2026); margin-bottom:12px }
+#views button { flex:1; min-height:29px; font-size:13px; font-weight:520; color:light-dark(#64666e, var(--muted)) }
+#views [aria-pressed=true] { background:var(--surface); color:var(--ink); box-shadow:0 1px 3px light-dark(#20212714, #00000030) }
+#sidebar section { display:flex; flex-direction:column; min-height:0; margin-bottom:8px }
+#team, #tasks { min-height:0; overflow-y:auto; scrollbar-width:thin; margin-inline:-4px; padding:3px 4px }
+#sidebar #recent h2 { margin:6px 0 0 10px; height:25px }
+.chat { display:flex; align-items:center; border-radius:9px }
+.chat .task { min-width:0; flex:1 }
+.chat .task:hover, .chat .task.selected { background:none }
+.chat:is(:hover,:focus-within) { background:var(--hover) }
+.chat:has(.selected) { background:light-dark(#e7e7e6, #2c2e36) }
+.chat [data-manage] { color:light-dark(#666971, var(--muted)); padding:4px 7px }
+@media (hover:hover) {
+  .chat:not(:hover,:focus-within):not(:has(.selected)) [data-manage] { opacity:0 }
+}
+#archive, #restore, #add-team button { color:light-dark(#5f626a, #c3c8d3); font-size:13px }
+#archive { margin-top:6px; justify-content:flex-start; padding-left:10px }
+#archive .icon-chevron-down { transform:rotate(90deg) }
+#restore { display:flex; margin:auto }
+#chatForm footer { margin:0 0 8px; border-bottom:1px solid var(--line); padding-bottom:12px }
+#chatForm footer input { min-width:0 }
+#sidebar h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  margin: 20px 2px 4px 11px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+h2 .icon { width: 16px; height: 16px }
+nav button, .bot, .task {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 36px;
+  text-align: left;
+  padding: 7px 11px;
+  font-size: 13.5px;
+}
+nav button { gap: 12px; font-weight: 500 }
+nav .icon { color: light-dark(#56585d, #c3c8d3) }
+.bot { padding: 4px 11px 4px 5px }
+.bot small { color: var(--muted); font-size: 12px; margin-left: auto }
+.pulse { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--blue); margin-left: auto }
+.task { color: light-dark(#47484c, #d7dae3) }
+.task.selected { color: var(--ink); background: light-dark(rgb(25 28 36 / 7%), rgb(255 255 255 / 10%)); font-weight: 500 }
+.task span, .bot span:not(.face), #project span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+
+main, #workspace { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column }
+#project { color: var(--ink); font-weight: 520; min-width: 0 }
+#project .icon { color: var(--muted) }
+#project .icon:last-child { width: 14px; height: 14px }
+#fresh { margin-left: auto }
+#thread { flex: 1; overflow-y: auto; padding: 0 24px; outline-offset: -2px }
+#messages, #dock { width: 100%; max-width: var(--content); margin-inline: auto }
+#dock { padding-block: 12px 26px; width: calc(100% - 48px) }
+.empty #workspace { justify-content: safe center; overflow-y: auto; padding-bottom: clamp(0px, 40vh - 230px, 12vh) }
+#welcome { text-align: center }
+#orbit { width: min(440px, 100%); height: min(185px, 27vh); margin: auto }
+h1 { margin: 12px 0 16px; font-size: 32px; font-weight: 540; letter-spacing: -.04em; line-height: 1.2 }
+
+#composer {
+  background: var(--surface);
+  border: 1px solid light-dark(#dededd, #41444e);
+  border-radius: 22px;
+  box-shadow: 0 2px 4px light-dark(rgb(23 24 28 / 4%), #00000020), 0 8px 26px light-dark(rgb(23 24 28 / 5%), #00000029);
+  padding: 16px 12px 11px;
+}
+#composer:focus-within { border-color: light-dark(#b6c4eb, #778fca); box-shadow: 0 0 0 2px light-dark(#416ce50d, #93b4ff1c), 0 8px 26px light-dark(#17181c0d, #00000029) }
+#prompt {
+  display: block;
+  width: 100%;
+  field-sizing: content;
+  resize: none;
+  outline: none;
+  border: none;
+  background: transparent;
+  padding: 0 7px;
+  min-height: 52px;
+  max-height: min(240px, 32dvh, max(72px, 70dvh - 248px));
+  font-size: 16px;
+  line-height: 1.5;
+}
+#prompt::placeholder { color: light-dark(#87898f, #a9afb9) }
+.tools { display: flex; align-items: center; gap: 2px; margin-top: 6px }
+#access { font-size: 13px; gap: 6px; min-width: 0 }
+#access .icon { width: 16px; height: 16px }
+#send { margin-left: auto; width: 34px; height: 34px; flex: none; border-radius: 50%; color: light-dark(white, #191a1e); background: var(--ink) }
+#send:disabled { background: light-dark(#d7d8db, #555964) }
+#send:enabled:hover { background: light-dark(#3b3c40, #d4d8e2) }
+#send.running .icon { width: 14px; height: 14px; fill: currentColor }
+#notice:not(:empty) { margin: 10px 8px 0; color: light-dark(#ad3636, #ff9999); font-size: 13px }
+
+@media (width > 760px) {
+  .collapsed #sidebar { display: none }
+  .collapsed #open { display: inline-flex }
+}
+@media (width <= 760px) {
+  #sidebar { position: fixed; inset: 0 auto 0 0; width: min(284px, 86vw); z-index: 3; visibility: hidden }
+  .drawer #sidebar { visibility: visible }
+  .drawer #shade { display: block; position: fixed; inset: 0; z-index: 2; background: light-dark(#17181c38, #00000083) }
+  #open { display: inline-flex }
+  main > header { padding-inline: 8px }
+  #dock { width: calc(100% - 28px); padding-bottom: max(14px, env(safe-area-inset-bottom)) }
+  #thread { padding-inline: 16px }
+  h1 { font-size: 28px }
+  button, nav button, .bot, .task { min-height: 40px }
+  #send { min-height: 34px }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }
+}
+@media (height <= 425px) {
+  #welcome h1 { margin: 3px 0; font-size: 24px }
+}

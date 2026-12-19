@@ -1,0 +1,12 @@
+.ion-diagram { margin:14px 0; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:light-dark(white,#191a1e) }
+.ion-diagram iframe { display:block; width:100%; border:0 }
+.ion-diagram details { margin:0; border-radius:0; background:light-dark(#f6f6f6,#23252b) }
+.ion-diagram summary { font-size:12px; color:var(--muted); gap:7px; border-radius:0 }
+.ion-diagram summary::before { content:"›"; transform-origin:center; font-size:16px; line-height:1 }
+.ion-diagram details[open] summary::before { transform:rotate(90deg) }
+.ion-diagram pre { margin:0 }
+.ion-diagram-frame { margin:0; background:light-dark(white,#191a1e); font:14px system-ui }
+.ion-diagram-frame main { padding:12px; text-align:center }
+.ion-diagram-frame main > svg { display:block; margin:auto; height:auto }
+.ion-diagram-frame .flowchart .node rect { rx:8px; ry:8px }
+.ion-diagram-frame .flowchart .nodeLabel { font-weight:500 }
