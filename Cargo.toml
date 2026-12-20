@@ -1,0 +1,9 @@
+[workspace]
+members = ["crates/ion-acp", "crates/ion-core", "crates/ion-storage", "crates/ion-mcp", "src-tauri"]
+resolver = "3"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true

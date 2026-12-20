@@ -1,0 +1,11 @@
+[package]
+name = "ion-acp"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

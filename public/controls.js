@@ -174,10 +174,11 @@ export function connect(post, modal, refresh, currentProject, sync) {
       panel.append(button)
     }
     if (login) add('login','Sign in to Codex','login')
-    add('install', installed ? 'Install latest Codex' : 'Install Codex','download')
+    if (!window.ionDesktop) add('install', installed ? 'Install latest Codex' : 'Install Codex','download')
     add('choose','Choose Codex executable…','folder-open')
     if (info?.custom || error) add('auto','Use automatic detection','cpu')
     add('status','Check connection','refresh')
+    if (window.ionDesktop && !currentProject()) add('import','Import Electron history…','archive')
     const warning = document.createElement('div')
     warning.className = 'error'
     warning.role = 'alert'
@@ -196,6 +197,11 @@ export function connect(post, modal, refresh, currentProject, sync) {
     error = ''
     paint()
     try {
+      if (action === 'import') {
+        const selected = await post('import')
+        if (selected) { document.querySelector('#dialog').close(); await sync([selected]) }
+        return
+      }
       const next = await post('server',{action})
       if (next) {
         info = next

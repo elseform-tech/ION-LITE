@@ -51,9 +51,11 @@ const typographyChecked = new Promise(resolve => { finishTypography = resolve })
 const stageChecked = new Promise(resolve => { finishStage = resolve })
 
 async function check(win) {
+  // Keep IntersectionObserver and animation frames running when another app covers the test window.
+  win.webContents.setBackgroundThrottling(false)
   const js = code => win.webContents.executeJavaScript(code)
-  async function until(code) {
-    for (let n=0; n<250; n++) {
+  async function until(code, timeout = 7500) {
+    for (let n=0; n<timeout; n+=30) {
       if (await js(code)) return
       await new Promise(resolve => setTimeout(resolve,30))
     }
@@ -288,7 +290,8 @@ async function check(win) {
   assert.equal(await js("document.querySelectorAll('article .ion-diagram').length"),1)
   assert.deepEqual(await js("Array.from(document.querySelectorAll('article .artifact:not(.caption)'),e=>e.textContent.trim())"),['Inside'])
   await js("document.querySelector('.ion-diagram').scrollIntoView()")
-  await until("document.querySelector('.ion-diagram .expand')")
+  // Allow the lazy preview its full 15 s load budget after it enters the viewport.
+  await until("document.querySelector('.ion-diagram .expand')", 18000)
   await js("document.querySelector('.answer ion-preview:not(.ion-diagram *)')?.scrollIntoView()")
   await until("document.querySelector('.answer img')?.naturalWidth")
   await until("document.querySelector('.hljs-keyword')")
@@ -502,6 +505,11 @@ async function check(win) {
     panel.querySelector('.progress > details > summary').click()
     panel.querySelector('.ion-activity > summary').click()
     panel.querySelector('.ion-activity details > summary').click()
+  }`)
+  // Disclosure clicks schedule their own scroll adjustments on the next frame.
+  await js('new Promise(resolve => requestAnimationFrame(() => resolve()))')
+  await js(`{
+    const panel = ${panel}
     document.querySelector('#thread').scrollTop += panel.parentElement.getBoundingClientRect().top - document.querySelector('#thread').getBoundingClientRect().top + 30
   }`)
   await until(`Math.abs(${panel}.firstElementChild.getBoundingClientRect().top - document.querySelector('#thread').getBoundingClientRect().top) < 2`)

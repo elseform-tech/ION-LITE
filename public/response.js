@@ -27,6 +27,7 @@ function link(anchor, pid, reveal, streaming) {
   anchor.removeAttribute('href')
   try { path = decodeURIComponent(path).replace(/#L\d+.*$/, '') }
   catch { return }
+  // eslint-disable-next-line no-control-regex -- reject hidden control characters
   if (!path || /^(?:[\w+.-]+:|[/\\]{2}|#)|[\u0000-\u001f]/.test(path)) return
   const label = anchor.textContent || path.split('/').pop()
   if (path.split('/').includes('..')) {
@@ -66,7 +67,7 @@ function link(anchor, pid, reveal, streaming) {
       file.append(' · Preview unavailable')
       host.finish?.(false)
     }
-    player.src = '/artifact/' + pid + '/' + encodeURIComponent(path)
+    player.src = window.ionDesktop?.media(pid, path) ?? '/artifact/' + pid + '/' + encodeURIComponent(path)
     host.append(player)
   }))
 }

@@ -1,3 +1,10 @@
 node_modules/
 .DS_Store
 dist/
+/target/
+/src-tauri/gen/
+/src-tauri/runtime/
+/ui/dist/
+/test-results/
+
+/mutants.out*/

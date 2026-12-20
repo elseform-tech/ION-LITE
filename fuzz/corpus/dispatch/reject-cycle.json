@@ -1,0 +1,1 @@
+{"args":{"operationId":"cycle","assignments":[{"botId":"a","prompt":"First","dependsOn":["b"]},{"botId":"b","prompt":"Second","dependsOn":["a"]}]}}

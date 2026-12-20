@@ -1,0 +1,1 @@
+{"turn":{"dispatchCalls":5,"resources":{"maxAgents":3}},"args":{"operationId":"release","assignments":[{"botId":"a","prompt":"Write"},{"botId":"b","prompt":"Inspect","dependsOn":["a"],"readOnly":true}],"review":{"botId":"qa","prompt":"Verify"}}}

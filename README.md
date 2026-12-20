@@ -1,5 +1,7 @@
 # Ion
 
+[Tauri development guide](docs/desktop-development.md) · [Rebuild progress and release gates](docs/refactoring/progress.md)
+
 See the [Ion team technical handbook](docs/refactoring/walkthrough.html) for the architecture and Mermaid diagrams, or browse the [Markdown chapters](docs/refactoring/index.md). The instructions below describe the current Electron app.
 
 Open a folder to give it a chief, team and task history. Ion runs as a desktop app on macOS and Linux. It uses a signed-in local `codex` CLI over `codex app-server`. Open Settings with ⌘, or Ctrl+, to check the connection, choose a local Codex executable, or install Codex. Installation uses the official npm package for your platform and checks its SHA-512 digest. Complete sign-in in the browser if prompted. Model and reasoning choices come from that server.

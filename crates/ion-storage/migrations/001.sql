@@ -1,0 +1,42 @@
+BEGIN IMMEDIATE;
+CREATE TABLE profile (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    used INTEGER NOT NULL DEFAULT 0,
+    legacy_backup TEXT,
+    changed_since_import INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO profile(id) VALUES(1);
+CREATE TABLE projects (
+    id TEXT PRIMARY KEY NOT NULL,
+    position INTEGER NOT NULL UNIQUE,
+    body TEXT NOT NULL CHECK(json_valid(body))
+);
+CREATE TABLE tasks (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL REFERENCES projects ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    body TEXT NOT NULL CHECK(json_valid(body)),
+    UNIQUE(project_id, position)
+);
+CREATE TABLE turns (
+    id TEXT PRIMARY KEY NOT NULL,
+    task_id TEXT NOT NULL REFERENCES tasks ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    body TEXT NOT NULL CHECK(json_valid(body)),
+    UNIQUE(task_id, position)
+);
+CREATE TABLE jobs (
+    id TEXT PRIMARY KEY NOT NULL,
+    turn_id TEXT NOT NULL REFERENCES turns ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    body TEXT NOT NULL CHECK(json_valid(body)),
+    UNIQUE(turn_id, position)
+);
+CREATE INDEX job_status ON jobs(turn_id,json_extract(body,'$.status'),position);
+CREATE TABLE operations (
+    key TEXT PRIMARY KEY NOT NULL,
+    fingerprint TEXT NOT NULL,
+    result TEXT CHECK(result IS NULL OR json_valid(result))
+);
+PRAGMA user_version=1;
+COMMIT;

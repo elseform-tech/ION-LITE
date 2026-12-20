@@ -9,20 +9,40 @@
     "start": "electron .",
     "test": "node --test",
     "build": "node package.mjs",
-    "test:ui": "electron ui-smoke.cjs"
+    "test:ui": "electron ui-smoke.cjs",
+    "typecheck": "tsc -p ui --noEmit",
+    "prepare:desktop": "tsc -p ui && node tools/prepare-desktop.mjs",
+    "tauri": "tauri",
+    "start:desktop": "tauri dev --no-watch",
+    "build:desktop": "tauri build",
+    "lint": "eslint public ui/shared tests tools/*.mjs && node tools/health.mjs"
   },
   "dependencies": {
     "@highlightjs/cdn-assets": "^11.13.0",
     "@tabler/icons": "^3.59.0",
-    "dompurify": "^3.4.16",
+    "dompurify": "3.5.1",
     "marked": "^16.4.2",
-    "mermaid": "^11.17.2"
+    "mermaid": "13.0.0"
   },
   "devDependencies": {
+    "@agentclientprotocol/codex-acp": "2.16.1",
     "@electron/packager": "^20.3.1",
-    "electron": "^45.8.2"
+    "@eslint/js": "10.0.1",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/cli": "2.13.1",
+    "@typescript-eslint/parser": "8.76.0",
+    "electron": "^45.8.2",
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "typescript": "6.0.3"
   },
   "version": "0.1.0",
   "productName": "Ion",
-  "main": "desktop.mjs"
+  "main": "desktop.mjs",
+  "optionalDependencies": {
+    "node-bin-darwin-arm64": "24.24.0",
+    "node-darwin-x64": "24.24.0",
+    "node-linux-arm64": "24.24.0",
+    "node-linux-x64": "24.24.0"
+  }
 }

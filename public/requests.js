@@ -204,7 +204,7 @@ export function renderRequest(container, request, respond) {
     body.inert = back.disabled = true
     try {
       await respond(payload)
-    } catch (e) {
+    } catch {
       body.inert = back.disabled = deny.disabled = false
       validate()
       error.textContent = 'Could not send. Please try again.'

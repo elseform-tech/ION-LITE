@@ -32,6 +32,7 @@ function replace(el, html) {
 }
 
 async function post(action, data = {}) {
+  if (window.ionDesktop) return window.ionDesktop.post(action, { project: project?.id, ...data })
   const response = await fetch('/api/' + action, {
     method: 'POST', headers: { 'X-Ion': '1', 'Content-Type': 'application/json' },
     body: JSON.stringify({ project: project?.id, ...data })
@@ -45,7 +46,9 @@ async function sync(select) {
   const request = ++serial
   const headers = { 'X-Ion': '1' }
   if (tag && !select) headers['If-None-Match'] = tag
-  const r = await fetch('/api/state', { headers })
+  const r = window.ionDesktop
+    ? await window.ionDesktop.state(headers['If-None-Match'])
+    : await fetch('/api/state', { headers })
   if (r.status === 304) return
   if (!r.ok) throw new Error('Unable to load Ion.')
   const list = await r.json()
@@ -120,7 +123,7 @@ function choose(id, taskId) {
   }
   selectModel(project.id, draft || pins)
   mode = draft?.mode ?? last?.access ?? 'approval'
-  notice()
+  notice(task?.legacySession ? 'Imported history · Your next message starts a new session. Include any context you want to share.' : '')
   render(true)
   if (!project.request && !matchMedia('(max-width:760px)').matches) input.focus()
 }
@@ -1069,10 +1072,11 @@ async function poll() {
     if (!pending) await sync()
     if ($('#notice').textContent === 'Disconnected from Ion.') notice()
   } catch { notice('Disconnected from Ion.') }
-  setTimeout(poll, projects.some(p => p.tasks.some(working)) ? 400 : 3500)
+  if (!window.ionDesktop) setTimeout(poll, projects.some(p => p.tasks.some(working)) ? 400 : 3500)
 }
 const settings = connect(post,modal,controls,()=>project,sync)
-poll()
+if (window.ionDesktop) window.ionDesktop.subscribe(poll)
+else poll()
 
 const still = matchMedia('(prefers-reduced-motion: reduce)')
 let rest

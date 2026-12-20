@@ -1,0 +1,1 @@
+{"args":{"operationId":"docs","temporaryDepartment":{"id":"temp:docs","name":"Docs","description":"Draft"},"assignments":[{"botId":"temp:x","name":"X","prompt":"Write","role":"Writer","roleReason":"Copy","departmentId":"temp:docs"},{"botId":"temp:y","name":"Y","prompt":"Edit","role":"Editor","roleReason":"Check","departmentId":"temp:docs","reviewOnly":true}]}}

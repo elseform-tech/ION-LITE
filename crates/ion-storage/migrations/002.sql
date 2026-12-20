@@ -1,0 +1,4 @@
+BEGIN IMMEDIATE;
+ALTER TABLE profile ADD COLUMN source_sha256 TEXT;
+PRAGMA user_version=2;
+COMMIT;

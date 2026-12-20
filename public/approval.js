@@ -2,6 +2,7 @@
 export function summarizeCommand(command, cwd) {
   const unknown = (caution, action = 'Run a command', target = '') => ({action,target,caution})
   if (typeof command !== 'string' || !command.trim()) return unknown('The command is unavailable.')
+  // eslint-disable-next-line no-control-regex -- reject hidden control characters
   if (/[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(command))
     return unknown('Multiple lines or hidden characters. Check the exact command.')
   const wrapper = command.trim().match(/^\/bin\/(?:zsh|bash|sh) -l?c (['"])(.*)\1$/)
@@ -20,7 +21,7 @@ export function summarizeCommand(command, cwd) {
   if (['curl','wget'].includes(name)) {
     const urls = args.filter(a => /^https?:\/\//.test(a))
     let host
-    try { if (urls.length === 1) host = new URL(urls[0]).host } catch {}
+    try { if (urls.length === 1) host = new URL(urls[0]).host } catch { /* Leave the destination unverified. */ }
     return unknown('Data may be sent or downloaded. Check the options and destination.',
       'Make a network request', host ? 'Requested host · '+host : '')
   }

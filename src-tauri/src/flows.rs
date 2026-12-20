@@ -1,0 +1,367 @@
+// Build the stdio helper with cargo build -p ion-lite before running these tests.
+use crate::{connection, state::*, turns};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    os::unix::fs::DirBuilderExt,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::{Arc, Mutex},
+    thread,
+    time::{Duration, Instant},
+};
+
+struct Profile(PathBuf);
+impl Drop for Profile {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn fixture() -> (Profile, Shared, Value) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let nonce = id();
+    let dir = std::env::temp_dir().join(format!("ion-flow-{nonce}"));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let home = Profile(dir);
+    let cwd = home.0.join("work");
+    fs::create_dir(&cwd).unwrap();
+    fs::write(cwd.join(".ion-fixture"), &nonce).unwrap();
+    fs::write(cwd.join("badge.txt"), "fixture badge").unwrap();
+    let config = json!({"cwd":cwd,"executable":root.join("tests/fixtures/agent.mjs"),"args":[nonce],
+        "helper":root.join("target/debug/ion-lite")});
+    let state = Arc::new(Mutex::new(Desktop::open(&home.0, config.clone()).unwrap()));
+    connection::setup(&state, "status", None, root).unwrap();
+    let project = state
+        .lock()
+        .unwrap()
+        .command("/api/project", &json!({"cwd":cwd}))
+        .unwrap();
+    (home, state, project)
+}
+
+fn workflow(prompt: &str, access: &str, decision: Option<&str>) -> Value {
+    run_workflow(fixture(), prompt, access, decision)
+}
+
+fn run_workflow(
+    (home, state, project): (Profile, Shared, Value),
+    prompt: &str,
+    access: &str,
+    decision: Option<&str>,
+) -> Value {
+    let cwd = home.0.join("work");
+    let config = state.lock().unwrap().connection.clone();
+    let run = {
+        let mut d = state.lock().unwrap();
+        let task = d
+            .command(
+                "/api/turn",
+                &json!({"project":project,"prompt":prompt,"access":access}),
+            )
+            .unwrap();
+        Run::begin(&state, &mut d, text(&project), text(&task)).unwrap()
+    };
+    let project = run.project.clone();
+    let turn = run.turn.clone();
+    let task = run.task.clone();
+    let worker = thread::spawn(move || run.finish(turns::execute(&run)));
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut acted = false;
+    while !worker.is_finished() {
+        {
+            let mut d = state.lock().unwrap();
+            if Instant::now() >= deadline {
+                let _ = d.cancel(&project);
+                drop(d);
+                worker.join().unwrap();
+                panic!("Timed out while running {prompt}");
+            }
+            if !acted && let Some(action) = decision {
+                let p = &d.snapshot(None)["projects"][0];
+                if action == "stop" && p["tasks"][0]["turns"][0]["text"] == "Waiting" {
+                    d.command("/api/stop", &json!({"project":project,"turn":turn}))
+                        .unwrap();
+                    acted = true;
+                } else if !p["request"].is_null() {
+                    let request = &p["request"];
+                    if access == "full" {
+                        assert_eq!(request["kind"], "full");
+                        assert_eq!(request["cwd"], p["cwd"]);
+                        assert!(!d.full.contains(&task));
+                    } else if action == "answer" {
+                        assert_eq!(request["kind"], "question");
+                        assert_eq!(request["questions"][0]["question"], "Which channel?");
+                    } else {
+                        assert!(!cwd.join("approved.txt").exists());
+                        assert_eq!(request["command"], "/bin/cp -n badge.txt approved.txt");
+                        for invalid in [
+                            json!("allow_always"),
+                            json!(["accept", "decline"]),
+                            json!(true),
+                        ] {
+                            let data =
+                                json!({"project":project,"id":request["id"],"decision":invalid});
+                            assert!(d.command("/api/decision", &data).is_err());
+                            assert_eq!(d.snapshot(None)["projects"][0]["request"], *request);
+                        }
+                    }
+                    let mut data = json!({"project":project,"id":request["id"],"decision":action});
+                    if action == "answer" {
+                        data["answers"] = json!({"answer":{"answers":["Pilot"]}});
+                    }
+                    d.command("/api/decision", &data).unwrap();
+                    assert!(d.command("/api/decision", &data).is_err());
+                    acted = true;
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    worker.join().unwrap();
+    assert_eq!(acted, decision.is_some());
+    let saved = {
+        let mut d = state.lock().unwrap();
+        assert!(d.runs.is_empty());
+        assert_eq!(
+            d.full.contains(&task),
+            access == "full" && decision == Some("accept")
+        );
+        assert!(d.snapshot(None)["projects"][0]["request"].is_null());
+        d.projects.clone()
+    };
+    drop(Arc::into_inner(state).expect("A background task retained the desktop"));
+    let mut reopened = Desktop::open(&home.0, config).unwrap();
+    assert_eq!(reopened.projects, saved);
+    assert!(reopened.full.is_empty());
+    let snapshot = reopened.snapshot(None);
+    let p = &snapshot["projects"][0];
+    assert!(p["request"].is_null());
+    assert!(p["tasks"][0]["threads"].is_null());
+    let result = &p["tasks"][0]["turns"][0];
+    assert_eq!(result["id"], turn);
+    if decision == Some("accept") && access == "approval" {
+        assert_eq!(
+            fs::read_to_string(cwd.join("approved.txt")).unwrap(),
+            "fixture badge"
+        );
+    } else {
+        assert!(!cwd.join("approved.txt").try_exists().unwrap());
+    }
+    if prompt.contains("dispatch write") {
+        assert_eq!(
+            fs::read_to_string(cwd.join("release.txt")).unwrap(),
+            prompt.split_whitespace().last().unwrap()
+        );
+    } else {
+        assert!(!cwd.join("release.txt").try_exists().unwrap());
+    }
+    result.clone()
+}
+
+#[test]
+fn one_time_permissions() {
+    for (decision, answer) in [("decline", "Denied"), ("accept", "Approved")] {
+        let turn = workflow("Test approval", "approval", Some(decision));
+        assert_eq!(turn["status"], "done", "{turn}");
+        assert_eq!(turn["text"], answer);
+        assert_eq!(turn["activity"][0]["decision"], decision);
+        assert_eq!(
+            turn["activity"][0]["status"],
+            if decision == "accept" {
+                "authorized"
+            } else {
+                "declined"
+            }
+        );
+    }
+}
+
+#[test]
+fn stop_streaming_turn() {
+    let turn = workflow("Test stop", "approval", Some("stop"));
+    assert_eq!(turn["status"], "stopped", "{turn}");
+}
+
+#[test]
+fn named_dispatch_retry_through_stdio_creates_one_job() {
+    let turn = workflow("@Engineering Test dispatch", "approval", None);
+    assert_eq!(turn["status"], "done", "{turn}");
+    assert_eq!(turn["text"], "Dispatch complete");
+    assert_eq!(turn["mentions"][0]["id"], "engineering");
+    assert_eq!(list(&turn["jobs"]).len(), 1);
+    let job = &turn["jobs"][0];
+    assert_eq!(job["botId"], "engineering");
+    assert_eq!(job["readOnly"], true);
+    assert_eq!(job["status"], "done");
+    assert_eq!(job["text"], "Counted archives", "{job}");
+}
+
+#[test]
+fn full_access_requires_confirmation_and_expires_on_restart() {
+    let declined = workflow("Count files", "full", Some("decline"));
+    assert_eq!(declined["status"], "stopped");
+    assert_eq!(declined["text"], "");
+    assert!(list(&declined["jobs"]).is_empty());
+    let approved = workflow("Count files", "full", Some("accept"));
+    assert_eq!(approved["status"], "done", "{approved}");
+    assert_eq!(approved["text"], "Counted archives");
+}
+
+#[test]
+fn read_only_worker_cannot_copy() {
+    let turn = workflow("@Engineering Test dispatch copy", "approval", None);
+    assert_eq!(turn["status"], "done", "{turn}");
+    let job = &turn["jobs"][0];
+    assert_eq!(job["readOnly"], true);
+    assert_eq!(job["text"], "Denied");
+}
+
+#[test]
+fn independent_review_reads_worker_output() {
+    for (contents, verdict, status) in [("ready", "pass", "done"), ("draft", "changes", "partial")]
+    {
+        let turn = workflow(
+            &format!("@Engineering Test dispatch write {contents}"),
+            "approval",
+            None,
+        );
+        assert_eq!(turn["status"], status, "{turn}");
+        assert_eq!(turn["reviewState"], verdict);
+        let jobs = list(&turn["jobs"]);
+        assert_eq!(jobs.len(), 2);
+        assert_eq!(jobs[0]["botId"], "engineering");
+        assert_eq!(jobs[0]["readOnly"], false);
+        assert_eq!(jobs[0]["status"], "done");
+        assert_eq!(jobs[1]["botId"], "qa");
+        assert_eq!(jobs[1]["review"], true);
+        assert_eq!(jobs[1]["readOnly"], true);
+        assert_eq!(
+            jobs[1]["reviewSummary"],
+            format!("Read release.txt: {contents}")
+        );
+    }
+}
+
+#[test]
+fn question_returns_answer_over_mcp() {
+    let turn = workflow("Test question", "approval", Some("answer"));
+    assert_eq!(turn["status"], "done", "{turn}");
+    assert_eq!(turn["text"], "Pilot");
+}
+
+#[test]
+fn failed_turn_insert_never_launches_and_retry_commits_once() {
+    let (home, state, project) = fixture();
+    let sql = |statement: &str| {
+        let output = Command::new("sqlite3")
+            .arg("-batch")
+            .arg("-init")
+            .arg("/dev/null")
+            .arg(home.0.join("v2/ion.sqlite3"))
+            .arg(statement)
+            .output()
+            .expect("SQLite CLI required for fault injection");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let launches = home.0.join("work/launches");
+    let mut d = state.lock().unwrap();
+    // Count actual ACP subprocess starts after catalog discovery.
+    let agent = d.connection["executable"].clone();
+    d.connection["executable"] = json!("/bin/sh");
+    d.connection["args"] = json!([
+        "-c",
+        r#"echo launch >> launches; exec "$@""#,
+        "fixture",
+        agent
+    ]);
+    let config = d.connection.clone();
+    let before = d.projects.clone();
+    drop(d);
+    let submit = || -> Result<Run, String> {
+        let mut d = state.lock().unwrap();
+        let task = d.command(
+            "/api/turn",
+            &json!({"project":project,"prompt":"Count files"}),
+        )?;
+        Run::begin(&state, &mut d, text(&project), text(&task))
+    };
+    sql(
+        "CREATE TRIGGER fail_turn BEFORE INSERT ON turns BEGIN SELECT RAISE(ABORT,'fixture write failure'); END;",
+    );
+    assert!(submit().err().unwrap().contains("fixture write failure"));
+    {
+        let mut d = state.lock().unwrap();
+        assert!(d.runs.is_empty());
+        assert_eq!(d.projects, before);
+        assert!(text(&d.snapshot(None)["saveError"]).contains("Could not save"));
+    }
+    assert_eq!(
+        sql("SELECT count(*) FROM tasks; SELECT count(*) FROM turns;"),
+        "0\n0\n"
+    );
+    assert!(!launches.try_exists().unwrap());
+
+    sql("DROP TRIGGER fail_turn;");
+    let run = submit().unwrap();
+    assert!(state.lock().unwrap().snapshot(None)["saveError"].is_null());
+    run.finish(turns::execute(&run));
+    assert_eq!(
+        fs::read_to_string(launches).unwrap(),
+        "launch\nlaunch\n",
+        "one router and one Chief"
+    );
+    drop(run);
+    drop(Arc::into_inner(state).expect("A background task retained the desktop"));
+    let reopened = Desktop::open(&home.0, config).unwrap();
+    let tasks = list(&reopened.projects[0]["tasks"]);
+    assert_eq!(tasks.len(), 1);
+    let turns = list(&tasks[0]["turns"]);
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0]["status"], "done", "{}", turns[0]);
+    assert_eq!(turns[0]["text"], "Counted archives");
+}
+
+#[test]
+fn ambiguous_or_persistent_permission_options_fail_closed() {
+    // Change only the offered options on the fixture's outbound JSON-RPC frame.
+    let shim = r#"
+        const write = process.stdout.write.bind(process.stdout)
+        process.stdout.write = line => {
+            const frame = JSON.parse(line)
+            if (frame.method === 'session/request_permission') {
+                const [allow, deny] = frame.params.options
+                if (process.argv[3] === 'duplicate') deny.optionId = allow.optionId
+                else allow.kind = 'allow_always'
+            }
+            return write(JSON.stringify(frame) + '\n')
+        }
+        await import(process.argv[1])
+    "#;
+    for variant in ["duplicate", "persistent"] {
+        let f = fixture();
+        {
+            let mut d = f.1.lock().unwrap();
+            let c = &mut d.connection;
+            c["args"] = json!([
+                "node",
+                "--input-type=module",
+                "-e",
+                shim,
+                c["executable"],
+                c["args"][0],
+                variant
+            ]);
+            c["executable"] = json!("/usr/bin/env");
+        }
+        let turn = run_workflow(f, "Test approval", "approval", None);
+        assert_eq!(turn["status"], "done", "{variant}: {turn}");
+        assert_eq!(turn["text"], "Denied");
+        assert_eq!(turn["activity"][0]["decision"], "decline");
+    }
+}

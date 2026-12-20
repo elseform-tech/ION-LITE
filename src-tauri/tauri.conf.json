@@ -1,0 +1,29 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Ion Lite",
+  "version": "0.2.0-alpha.1",
+  "identifier": "app.ionlite.desktop",
+  "build": {
+    "frontendDist": "../ui/dist",
+    "beforeDevCommand": "npm run prepare:desktop",
+    "beforeBuildCommand": "npm run prepare:desktop"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{
+      "label": "main", "title": "Ion", "width": 1180, "height": 800,
+      "minWidth": 660, "minHeight": 480, "center": true,
+      "titleBarStyle": "Overlay", "hiddenTitle": true,
+      "trafficLightPosition": { "x": 18, "y": 23 },
+      "dragDropEnabled": false
+    }],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: ion-media:; media-src ion-media:; style-src 'self' 'unsafe-inline'; frame-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'",
+      "capabilities": [{"identifier":"desktop","windows":["main"],"permissions":["core:window:allow-start-dragging"]}]
+    }
+  },
+  "bundle": {
+    "active": true, "targets": ["app","deb"], "icon": ["../assets/ion.icns","../assets/ion.png"],
+    "resources": ["runtime/"], "macOS": { "minimumSystemVersion":"14.0" }
+  }
+}

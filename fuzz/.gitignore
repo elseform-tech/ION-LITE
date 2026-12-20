@@ -1,0 +1,5 @@
+/target/
+/artifacts/
+/coverage/
+/corpus/dispatch/*
+!/corpus/dispatch/*.json

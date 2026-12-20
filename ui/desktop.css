@@ -1,0 +1,31 @@
+/* WebKit uses paired arrows on native selects. Keep the menu native. */
+#composer #inference select {
+  appearance: none;
+  padding-right: 17px;
+  background-image: linear-gradient(45deg, transparent 43%, currentColor 45% 65%, transparent 67%),
+                    linear-gradient(-45deg, transparent 43%, currentColor 45% 65%, transparent 67%);
+  background-position: right 8px center, right 4px center;
+  background-size: 4px 5px;
+  background-repeat: no-repeat;
+}
+#composer #inference select:enabled:hover { background-color: var(--hover) }
+
+/* WebKit may omit backdrop filtering on top-layer dialogs. */
+body:has(#dialog[open] #preferences) > :is(main, #sidebar) { filter: blur(5px) }
+#dialog:has(#preferences)::backdrop { backdrop-filter: none }
+
+/* WebKit rounds fractional line boxes down in the compact request panel. */
+#requests .ion-request { line-height: 19px }
+#requests .request-body strong { line-height: 20px; font-weight: 600 }
+#requests input[type=radio] { border-radius: 50% }
+#requests input::placeholder { color: var(--secondary); opacity: 1 }
+#requests input:not([type=radio]) { background-color: light-dark(white, #3b3b3b) }
+#requests input[type=radio]:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: 0 0 0 1px var(--surface), 0 0 0 3px var(--blue);
+}
+#views button, button#project, #messages .author { font-weight: 600 }
+@media (width <= 760px) {
+  #requests { text-rendering: geometricPrecision }
+  #requests .request-title, #requests .request-reason { line-height: 1.5 }
+}

@@ -1,6 +1,6 @@
 # Delivery plan and open decisions
 
-**Status · Design agreed in part, implementation pending.** Use the versioned Electron 0.1.0 profile only for migration and comparison. Start with one project, one Chief, one worker and a decision that survives restart. Expand only after that path works in a packaged build.
+**[Rebuild in progress · phase and gate tracker](progress.md)** Use the versioned Electron 0.1.0 profile only for migration and comparison. Start with one project, one Chief, one worker and a decision that survives restart. Expand only after that path works in a packaged build.
 
 [Ion team technical handbook](walkthrough.html) · [Current app and development instructions](../../README.md)
 
