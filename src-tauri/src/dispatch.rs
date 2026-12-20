@@ -21,6 +21,10 @@ fn supervise(
             &args,
             &desktop.models,
         )?;
+        // A corrected submission can recover an initial rejection before any job was created.
+        if list(&turn["jobs"]).is_empty() && turn.get("dispatchError").is_some() {
+            turn.as_object_mut().unwrap().remove("dispatchError");
+        }
         width = turn["resources"]["parallel"]
             .as_u64()
             .unwrap_or(1)

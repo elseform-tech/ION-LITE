@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 pub fn dispatch_tool() -> Value {
     let string = |max: usize| json!({"type":"string","minLength":1,"maxLength":max});
-    let temp_id = json!({"type":"string","pattern":"^temp:[A-Za-z0-9][A-Za-z0-9_-]{0,39}$"});
+    let temp_id = json!({"type":"string","description":"Required temp: prefix, for example temp:localization. Copy this exact ID into both departmentId fields.","pattern":"^temp:[A-Za-z0-9][A-Za-z0-9_-]{0,39}$"});
     let request = json!({"type":"object","additionalProperties":false,"required":["botId","prompt"],
         "properties":{"botId":string(128),"prompt":string(32000),"roleReason":string(320),
         "model":string(256),"effort":string(256)}});
@@ -13,14 +13,14 @@ pub fn dispatch_tool() -> Value {
         "readOnly":{"type":"boolean","description":"Set true to prohibit edits. Writers run serially."},
         "reviewOnly":{"type":"boolean","description":"Alias of readOnly."},
         "dependsOn":{"type":"array","uniqueItems":true,"maxItems":11,"items":string(128),"description":"Earlier bot IDs whose successful results are required."},
-        "name":string(32),"role":string(2000),"departmentId":string(128)
+        "name":string(32),"role":string(2000),"departmentId":{"type":"string","minLength":1,"maxLength":128,"description":"For new grouped specialists, use the same temporaryDepartment.id. Existing roster membership cannot change here."}
     });
     assignment["properties"]
         .as_object_mut()
         .unwrap()
         .extend(extra.as_object().unwrap().clone());
     json!({"name":"ion_dispatch",
-        "description":"Assign distinct roster IDs. A new temp:slug needs name, role and roleReason. A temporary department needs at least two new specialists. Use review for an independent read-only reviewer after all assignments. Reuse operationId on retry.",
+        "description":"Assign distinct roster IDs. A new temp:slug needs name, role and roleReason. A temporary department needs at least two new specialists. Both temporaryDepartment.id and each new botId must be distinct temp:slug strings. Use review for an independent read-only reviewer after all assignments. Reuse operationId on retry.",
         "inputSchema":{"type":"object","additionalProperties":false,"required":["operationId","assignments"],
         "properties":{"operationId":string(128),
         "assignments":{"type":"array","minItems":1,"maxItems":12,"items":assignment},
@@ -201,6 +201,9 @@ pub fn plan(
     if let Some(group) = args.get("temporaryDepartment") {
         allowed(group, &["id", "name", "description"])?;
         let key = field(&group["id"], 45)?;
+        if !key.starts_with("temp:") {
+            return Err("Use a temp:slug for temporaryDepartment.id and the same value for each new specialist’s departmentId.".into());
+        }
         let name = temporary_name(group, key, &team, &groups)?;
         if batch.iter().filter(|a| a["departmentId"] == key).count() < 2 {
             return Err("A temporary department needs at least two new specialists.".into());

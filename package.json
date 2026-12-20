@@ -9,6 +9,7 @@
     "start": "tauri dev --no-watch",
     "test": "npm run prepare:desktop && cargo build --locked -p ion-lite --target-dir target && cargo test --workspace --locked",
     "build": "tauri build",
+    "build:slim": "tauri build --config src-tauri/tauri.slim.conf.json",
     "test:ui": "npm run prepare:desktop && node tools/visual-oracle.mjs --smoke",
     "typecheck": "tsc -p ui --noEmit",
     "prepare:desktop": "tsc -p ui && node tools/prepare-desktop.mjs",
@@ -34,7 +35,7 @@
     "globals": "17.15.0",
     "typescript": "6.0.3"
   },
-  "version": "0.2.0-alpha.2",
+  "version": "0.2.0-alpha.3",
   "productName": "Ion Lite",
   "optionalDependencies": {
     "node-bin-darwin-arm64": "24.24.0",

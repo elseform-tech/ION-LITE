@@ -4,9 +4,40 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+// Never resolve executables through the project directory or a shell.
+fn default_codex(runtime: &Path) -> PathBuf {
+    if !cfg!(feature = "slim") {
+        return runtime.join("bin/codex");
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let local = home.iter().flat_map(|dir| {
+        [
+            dir.join(".local/bin/codex"),
+            dir.join(".codex/packages/standalone/current/bin/codex"),
+            dir.join("Applications/Codex.app/Contents/Resources/codex"),
+        ]
+    });
+    local
+        .chain(
+            [
+                "/opt/homebrew/bin/codex",
+                "/usr/local/bin/codex",
+                "/usr/bin/codex",
+                "/Applications/Codex.app/Contents/Resources/codex",
+            ]
+            .map(PathBuf::from),
+        )
+        .find(|path| {
+            path.is_absolute()
+                && path.is_file()
+                && rustix::fs::access(path, rustix::fs::Access::EXEC_OK).is_ok()
+        })
+        .unwrap_or_default()
+}
+
 pub fn config(home: &Path, runtime: &Path) -> Value {
     let mut c = json!({"cwd":home,"executable":runtime.join("node"),
-        "args":[runtime.join("codex-acp.mjs")],"codexPath":runtime.join("bin/codex"),
+        "args":[runtime.join("codex-acp.mjs")],"codexPath":default_codex(runtime),
         "codexConfig":{"features":{"multi_agent":false,"multi_agent_v2":false,"apps":false},"web_search":"disabled"}});
     if let Ok(path) = std::env::var("ION_ACP_EXECUTABLE") {
         c = json!({"cwd":home,"executable":path,"args":[]});
@@ -68,28 +99,14 @@ pub fn setup(state: &Shared, action: &str, chosen: Option<PathBuf>, runtime: &Pa
     };
     match action {
         "choose" | "auto" => {
-            let Some(path) =
-                chosen.or_else(|| (action == "auto").then(|| runtime.join("bin/codex")))
+            let Some(path) = chosen.or_else(|| (action == "auto").then(|| default_codex(runtime)))
             else {
                 return Ok(Value::Null);
             };
             c["codexPath"] = json!(path);
             c["custom"] = json!(action == "choose");
         }
-        "login" => {
-            let ok = Command::new(text(&c["codexPath"]))
-                .arg("login")
-                .current_dir(&home)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .map_err(|e| e.to_string())?;
-            if !ok.success() {
-                return Err("Sign-in did not finish.".into());
-            }
-        }
-        "status" => {}
+        "login" | "status" => {}
         _ => return Err("Unsupported setup action.".into()),
     }
     let codex = c["codexPath"].is_string();
@@ -98,6 +115,22 @@ pub fn setup(state: &Shared, action: &str, chosen: Option<PathBuf>, runtime: &Pa
     } else {
         &c["executable"]
     };
+    if (action == "login" && !codex) || (codex && !Path::new(text(binary)).is_absolute()) {
+        return Err("Choose an installed Codex executable in Settings → Codex, or use the full ION-Lite build.".into());
+    }
+    if action == "login" {
+        let ok = Command::new(text(binary))
+            .arg("login")
+            .current_dir(&home)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| e.to_string())?;
+        if !ok.success() {
+            return Err("Sign-in did not finish.".into());
+        }
+    }
     let signed_in = !codex
         || Command::new(text(binary))
             .args(["login", "status"])

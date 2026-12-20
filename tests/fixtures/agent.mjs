@@ -116,7 +116,27 @@ for await (const line of input) {
     const assignment = wrapped.split('\nAssignment:\n')[1]
     let text = 'Counted archives'
     if (wrapped.startsWith('ION_ROUTE\n')) {
-      text = JSON.stringify({direct:true,reviewRequired:false})
+      text = JSON.stringify({direct:!wrapped.includes('Test temporary department'),reviewRequired:false})
+    } else if (assignment?.startsWith('Check locale ')) {
+      assert.equal(mode,'read-only')
+      assert.ok(wrapped.includes('Department: Localization. Purpose: Check translations.'))
+      text = 'Checked '+assignment.slice('Check locale '.length)
+    } else if (!assignment && prompt.includes('Test temporary department')) {
+      const invalid = prompt.includes('missing prefix')
+      const departmentId = invalid ? 'localization' : 'temp:localization'
+      const args = {operationId:'locales',
+        temporaryDepartment:{id:departmentId,name:'Localization',description:'Check translations'},
+        assignments:['French','Spanish'].map(name=>({
+          botId:'temp:'+name.toLowerCase(),name,role:name+' translator',roleReason:name+' expertise',
+          departmentId,readOnly:true,prompt:'Check locale '+name
+        }))}
+      if (invalid) {
+        await assert.rejects(approveDispatch(args),/temp:slug for temporaryDepartment\.id/)
+        text = 'Invalid department rejected'
+      } else {
+        await approveDispatch(args)
+        text = 'Localization complete'
+      }
     } else if (assignment==='Verify release file') {
       requireWorkspace()
       assert.equal(mode,'read-only')

@@ -1,16 +1,24 @@
-// Run from the checkout. The installed processes get no global Node, Codex or credentials.
+// node tools/package-smoke.mjs [--slim /absolute/path/to/codex] [bundle/Contents]
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, rmSync, existsSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, existsSync, realpathSync, writeFileSync, readdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, resolve, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
 
-const root=realpathSync(resolve(process.argv[2] || 'target/release/bundle/macos/Ion Lite.app/Contents'))
+const slim=process.argv[2]==='--slim'
+const root=realpathSync(resolve(process.argv[slim?4:2] || 'target/release/bundle/macos/Ion Lite.app/Contents'))
 const host=join(root,'MacOS/ion-lite')
 const runtime=join(root,'Resources/runtime')
+if(slim){
+  assert(isAbsolute(process.argv[3] || ''),'--slim requires an absolute path to the external Codex executable')
+  assert(!realpathSync(process.argv[3]).startsWith(root+sep),'Codex must be outside the app')
+  const files=readdirSync(runtime,{withFileTypes:true})
+  assert(files.every(file=>file.isFile()),'Slim runtime must contain only regular files')
+  assert.deepEqual(files.map(file=>file.name).sort(),['codex-acp.LICENSE','codex-acp.mjs','node','node.LICENSE'])
+}
 const home=realpathSync(mkdtempSync(join(tmpdir(),'ion-package-')))
 const project=join(home,'Sample')
 mkdirSync(project)
@@ -34,15 +42,22 @@ async function stop(child){
 }
 const watchdog=setTimeout(()=>{ for(const child of children)process.kill(-child.pid,'SIGKILL') },30000)
 try {
-  const versions=[['node','v24.24.0'],['bin/codex','0.178.0']]
-  for(const [name,version] of versions){
-    const value=execFileSync(join(runtime,name),['--version'],{cwd:home,env,encoding:'utf8'}).trim()
-    assert(value.includes(version),value)
+  if(slim){
+    const bin=join(home,'.local/bin')
+    mkdirSync(bin,{recursive:true})
+    env.CODEX_PATH=join(bin,'codex')
+    symlinkSync(process.argv[3],env.CODEX_PATH)
+    env.PATH=bin+':'+env.PATH
+  }
+  const versions=[[join(runtime,'node'),'v24.24.0'],[env.CODEX_PATH,'0.178.0']]
+  for(const [executable,version] of versions){
+    const value=execFileSync(executable,['--version'],{cwd:home,env,encoding:'utf8'}).trim()
+    assert(value.split(/\s+/).includes(version),value)
     console.log(value)
   }
   const agent=start(join(runtime,'node'),[join(runtime,'codex-acp.mjs')])
   const lines=createInterface({input:agent.stdout})
-  agent.stdin.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'ion-lite',version:'0.2.0-alpha.2'}}})+'\n')
+  agent.stdin.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'ion-lite',version:'0.2.0-alpha.3'}}})+'\n')
   const [line]=await Promise.race([once(lines,'line'), once(lines,'close').then(()=>{throw Error('Adapter disconnected')})])
   const {result,error}=JSON.parse(line);assert(!error,JSON.stringify(error))
   assert.equal(result.protocolVersion,1)
@@ -50,6 +65,17 @@ try {
   assert.equal(result.agentCapabilities.loadSession,true)
   await stop(agent)
   console.log('Packaged Codex ACP initialized without a prompt.')
+  if(slim){
+    // Probe host discovery without signing in. The ACP override used below bypasses this path.
+    rmSync(env.CODEX_PATH)
+    const marker=join(home,'discovered')
+    writeFileSync(env.CODEX_PATH,'#!/bin/sh\n[ "$*" = "login status" ] && touch "$HOME/discovered"\nexit 1\n',{mode:0o700})
+    const probe=start(host,[],{...env,ION_HOME:join(home,'probe')})
+    for(let n=0;n<100&&!existsSync(marker)&&probe.exitCode===null;n++)await wait(100)
+    assert(existsSync(marker),'Packaged UI did not discover installed Codex')
+    await stop(probe)
+    console.log('Slim host discovered the external login probe.')
+  }
   // The marker is written only on session/new, after the webview asks for the catalog.
   const fixture=join(home,'catalog')
   writeFileSync(fixture,`#!/usr/bin/env node

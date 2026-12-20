@@ -198,6 +198,33 @@ fn named_dispatch_retry_through_stdio_creates_one_job() {
 }
 
 #[test]
+fn temporary_department_through_stdio_retains_both_members_after_restart() {
+    let turn = workflow("Test temporary department", "approval", None);
+    assert_eq!(turn["status"], "done", "{turn}");
+    let jobs = list(&turn["jobs"]);
+    assert_eq!(jobs.len(), 2);
+    let group = json!({"id":"temp:localization","name":"Localization",
+        "description":"Check translations","temporary":true});
+    for (id, name) in [("temp:french", "French"), ("temp:spanish", "Spanish")] {
+        let job = jobs.iter().find(|job| job["botId"] == id).unwrap();
+        assert_eq!(job["name"], name);
+        assert_eq!(job["temporary"], true);
+        assert_eq!(job["department"], group);
+        assert_eq!(job["status"], "done");
+        assert_eq!(job["text"], format!("Checked {name}"));
+    }
+}
+
+#[test]
+fn temporary_department_without_prefix_is_partial_without_jobs() {
+    let turn = workflow("Test temporary department missing prefix", "approval", None);
+    assert_eq!(turn["status"], "partial", "{turn}");
+    assert_eq!(turn["text"], "Invalid department rejected");
+    assert!(!text(&turn["dispatchError"]).is_empty());
+    assert_eq!(turn["jobs"], json!([]));
+}
+
+#[test]
 fn full_access_requires_confirmation_and_expires_on_restart() {
     let declined = workflow("Count files", "full", Some("decline"));
     assert_eq!(declined["status"], "stopped");

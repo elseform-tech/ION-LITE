@@ -1,0 +1,11 @@
+{
+  "build": { "features": ["slim"] },
+  "bundle": {
+    "resources": [
+      "runtime/node",
+      "runtime/node.LICENSE",
+      "runtime/codex-acp.mjs",
+      "runtime/codex-acp.LICENSE"
+    ]
+  }
+}

@@ -12,6 +12,8 @@ static void capture(WKWebView *view, int step, NSString *script) {
     if ([NSProcessInfo.processInfo.environment[@"ION_LIVE"] isEqualToString:@"challenge"]) states = @[@"live-challenge"];
     if ([NSProcessInfo.processInfo.environment[@"ION_SMOKE"] isEqualToString:@"stream"]) states = @[@"stream"];
     if ([NSProcessInfo.processInfo.environment[@"ION_SMOKE"] isEqualToString:@"smooth"]) states = @[@"smooth"];
+    NSString *scenario = NSProcessInfo.processInfo.environment[@"ION_SMOKE"];
+    if ([scenario containsString:@"department"]) states = @[scenario];
     NSString *theme = step % 2 ? @"dark" : @"light";
     NSString *state = states[smoke ? step : step/2];
     if ([state isEqual:@"compact"] && step % 2 == 0) {

@@ -125,7 +125,7 @@ async state => {
       click('.collaboration > summary')
       await wait('Engineering assignment', () => q('.collaboration > details[id] > summary')?.innerText.includes('Engineering'))
       click('.collaboration > details[id] > summary')
-      await wait('Engineering result', () => q('.collaboration > details[id] .answer')?.innerText.includes('olive-48391'))
+      await wait('Engineering result', () => q('.collaboration > details[id] > :last-child > .answer')?.innerText.includes('olive-48391'))
     }
     return timings
   } else if (state === 'chat') {
@@ -153,7 +153,7 @@ async state => {
     click('.collaboration > summary')
     await wait('Engineering assignment', () => q('.collaboration > details[id] > summary')?.innerText.includes('Engineering'))
     click('.collaboration > details[id] > summary')
-    await wait('Engineering report', () => q('.collaboration > details[id] .answer')?.innerText.trim() === 'Counted archives')
+    await wait('Engineering report', () => q('.collaboration > details[id] > :last-child > .answer')?.innerText.trim() === 'Counted archives')
     if (q('.collaboration > summary')?.innerText.includes('Incomplete')) throw Error('Incomplete dispatch')
   } else if (state === 'history') {
     if (q('#recent').hidden) click('[data-view=recent]')

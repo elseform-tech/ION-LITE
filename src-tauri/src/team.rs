@@ -59,7 +59,16 @@ pub fn bind(run: &Run, item: &Value) -> Result<Option<Binding>, String> {
                 return Err("Stopped".into());
             }
             if name == "ion_dispatch" {
-                return dispatch_once(&run, args, &mut replies.lock().unwrap());
+                let result = dispatch_once(&run, args, &mut replies.lock().unwrap());
+                if result.is_err() && !run.stopped() {
+                    run.change(true, |task| {
+                        last(task)["dispatchError"] = json!(
+                            "Ion could not complete a dispatch. Check the assignments in Activity."
+                        );
+                        Ok(())
+                    })?;
+                }
+                return result;
             }
             let field = |k: &str| {
                 args[k]

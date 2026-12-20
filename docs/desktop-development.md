@@ -19,6 +19,21 @@ mkdir "$scratch/desktop" "$scratch/electron" "$scratch/sample"
 printf 'Open this disposable project in Ion: %s\n' "$scratch/sample"
 ```
 
+## Slim package
+
+Choose Slim when a trusted native Codex CLI is already installed. It keeps Node and the ACP adapter in the bundle and shares the installed Codex and its helpers. The developer build still stages the full toolchain. The savings apply to the distributed app. Keep the full edition for machines without Codex or when you need the exact packaged CLI version.
+
+On macOS, run these from the checkout after setup.
+
+```sh
+npm run build:slim -- --no-sign --bundles app -- --locked
+node tools/package-smoke.mjs --slim "$PWD/src-tauri/runtime/bin/codex"
+```
+
+The check uses an isolated home, verifies the runtime file list, tests external CLI discovery and runs the normal package probes. Both build commands reuse the same bundle output directory. Copy the first app elsewhere before building the other edition.
+
+Slim checks the user's local bin directory, standalone Codex installation and Applications folder, then Homebrew, system bin directories and the system Applications folder. It never searches the open project. To override discovery, open **Settings → Codex → Choose Codex executable**. Use **Use automatic detection** to reset the saved choice. Full and Slim share the same Ion profile unless you set `ION_HOME`.
+
 ## Run Tauri without an account
 
 Use `npm start` for development and `npm run build` for a native bundle. The aliases `npm run start:desktop` and `npm run build:desktop` remain available.
@@ -104,17 +119,24 @@ Both use disposable projects and simulated responses with 100 timestamps spaced 
 
 Run `node tools/visual-oracle.mjs --smooth` separately to type a draft, scroll away from the latest message and press Stop during a long simulated response. Inspect `smooth.json` for animation frame gaps, scroll drift and time to observe cancellation. Frame callbacks approximate responsiveness and cannot prove that every frame reached the screen. The macOS pull request workflow saves both offline reports.
 
+Run `node tools/visual-oracle.mjs --department` to create and rename a department, move a member, retain a selected mention, add a custom Ion and verify identities after restart. This offline test also runs on macOS pull requests.
+
 ### Opt-in live Codex checks
 
 **These macOS author checks send real prompts and consume model quota. Keep them out of CI.** Complete [setup](#set-up), run `npm run prepare:desktop` and use a signed-in Codex account. The [runner](../tools/visual-oracle.mjs) creates a temporary Northstar project and Ion profile but retains your home directory and Codex configuration. The agent can execute code locally. Review the task scripts and use an account and environment suitable for that access. Inspect captures and project files before sharing them.
 
-Choose one command per run. Live flags cannot be combined with `--stream` or `--smooth`.
+Choose one scenario per run. Append `--slim` to use the installed CLI in the Tauri development host.
 
 | Command | What it exercises |
 | --- | --- |
+| `node tools/visual-oracle.mjs --live-stream` | Measure 32 identical-format sentences at animation frames in a new chat. Require the exact final answer. |
+| `node tools/visual-oracle.mjs --live-department` | Create Performance, address the department and verify the sole custom member completed the read-only request in SQLite. Reopen the roster. |
+| `node tools/visual-oracle.mjs --live-temporary-department` | Request two temporary localization specialists, check separate file results, save the department and verify both permanent IDs after restart. |
 | `node tools/visual-oracle.mjs --live` | Check an arithmetic reply and an Engineering assignment that reads the seeded sample file. |
 | `node tools/visual-oracle.mjs --challenge` | Ask Codex to write and test a Python stock ledger. The [verifier](../tools/visual-oracle/challenge.mjs) executes the generated script using Python 3 located by `xcrun`. Only this verification step uses the harness’s macOS `sandbox-exec` policy. |
 | `node tools/visual-oracle.mjs --schedule` | Check the exact [schedule solution](../tools/visual-oracle/schedule.mjs) including tie-breaking. Use `/usr/bin/sqlite3` to confirm one completed read-only Engineering assignment. |
+
+For the live Electron comparison, follow [Compare with Electron](#compare-with-electron), then run `"$ION_ELECTRON_ROOT/node_modules/.bin/electron" tools/live-electron.cjs`. Both versions use [the same renderer probe](../tools/visual-oracle/live-stream.js) with GPT-6.3 Astra and low effort. Keep Tauri on the bundled runtime for matching CLI versions. Alternate the order across pairs, keep each window visible and compare the `ION_METRICS` records. The timing starts on Send and includes each app’s normal routing. Only answer text matching the expected prefix contributes to the trace. Frame samples approximate visible text, without measuring physical display paint or separating provider time from host processing.
 
 ## Rehearse a history import
 

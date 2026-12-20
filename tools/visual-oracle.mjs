@@ -1,4 +1,5 @@
 // macOS, after npm run prepare:desktop. No screen recording privileges required.
+import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { accessSync, constants, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,13 +8,20 @@ import { fileURLToPath } from 'node:url'
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)))
 if (process.platform !== 'darwin') throw Error('Requires macOS WebKit')
-const schedule = process.argv.includes('--schedule')
-const challenge = schedule || process.argv.includes('--challenge')
-const live = challenge || process.argv.includes('--live')
-const timing = process.argv.includes('--smooth') ? 'smooth' : 'stream'
-const streaming = process.argv.includes('--'+timing)
-if (live && streaming) throw Error('Run stream timing separately from live checks')
-const smoke = live || streaming || process.argv.includes('--smoke')
+const args = process.argv.slice(2)
+const modes = args.filter(flag=>flag!=='--slim')
+const mode = modes[0]?.slice(2)
+const supported = ['smoke','stream','smooth','department','live','live-stream','challenge','schedule','live-department','live-temporary-department']
+if (modes.length>1 || (modes.length && (!modes[0].startsWith('--') || !supported.includes(mode)))) {
+  throw Error('Choose a single visual scenario, optionally with --slim')
+}
+const schedule = mode==='schedule'
+const challenge = schedule || mode==='challenge'
+const liveStream = mode==='live-stream'
+const department = mode?.endsWith('department') ? mode : null
+const live = challenge || mode?.startsWith('live')
+const streaming = mode==='stream' || mode==='smooth'
+const smoke = !!mode
 const out = mkdtempSync(join(tmpdir(), 'ion-oracle-'))
 console.log('Visual artifacts:', out)
 const run = (cmd, args, options) => execFileSync(cmd, args, { stdio:'inherit', ...options })
@@ -24,7 +32,9 @@ const diff = join(out,'diff')
 const project = join(out,'Northstar')
 mkdirSync(project)
 let script = resolve(smoke ? 'tools/visual-oracle/smoke.js' : 'tools/visual-oracle/states.js')
-if (challenge) {
+if (department) script = resolve('tools/visual-oracle/department.js')
+else if (liveStream) script = resolve('tools/visual-oracle/live-stream.js')
+else if (challenge) {
   const {seed} = await import(schedule ? './visual-oracle/schedule.mjs' : './visual-oracle/challenge.mjs')
   const task = {...seed(project), schedule}
   const source = readFileSync(script,'utf8')
@@ -33,23 +43,63 @@ if (challenge) {
 }
 if (live) {
   console.log('Live Codex test uses the signed-in account and consumes model quota.')
-  if (!challenge) writeFileSync(join(project,'sample.txt'), 'olive-48391\n')
+  if (department==='live-temporary-department') {
+    writeFileSync(join(project,'fr.txt'),'bleu-714\n')
+    writeFileSync(join(project,'de.txt'),'gruen-285\n')
+  } else if (!challenge && !liveStream) writeFileSync(join(project,'sample.txt'), 'olive-48391\n')
 }
 if (!smoke) run('clang', ['-fobjc-arc','tools/visual-oracle/diff.m','-framework','AppKit','-o',diff])
 run('clang', ['-fobjc-arc','-c','tools/visual-oracle/capture.m','-o',object])
 accessSync(fixture, constants.X_OK)
 const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json'))
 const windows = [{...config.app.windows[0], height:787, incognito:true}]
-run('cargo', ['rustc','--offline','-p','ion-lite','--bin','ion-lite','--','--cfg','ion_visual_oracle',
+run('cargo', ['rustc','--offline','-p','ion-lite','--bin','ion-lite',...(args.includes('--slim') ? ['--features','slim'] : []),'--','--cfg','ion_visual_oracle',
   '-C','link-arg='+object], {env:{...process.env, TAURI_CONFIG:JSON.stringify({app:{windows}})}})
-run(resolve(process.env.CARGO_TARGET_DIR || 'target','debug/ion-lite'), ['--project='+project], {
+const launch = (state,reopen=false) => run(resolve(process.env.CARGO_TARGET_DIR || 'target','debug/ion-lite'), reopen ? [] : ['--project='+project], {
   timeout:challenge ? 420000 : live ? 240000 : smoke ? 90000 : 45000, killSignal:'SIGKILL',
   env:{PATH:process.env.PATH, HOME:live ? process.env.HOME : out, TMPDIR:out, ION_HOME:join(out,'profile'),
-    ...(live ? {ION_LIVE:challenge ? 'challenge' : 'basic',CODEX_HOME:process.env.CODEX_HOME} : {ION_ACP_EXECUTABLE:fixture}), ION_CAPTURE_DIR:out, ION_CAPTURE_SCRIPT:script,
-    ...(smoke ? {ION_SMOKE:streaming?timing:'1'} : {})}
+    ...(live ? {ION_LIVE:challenge || liveStream ? 'challenge' : 'basic',CODEX_HOME:process.env.CODEX_HOME} : {ION_ACP_EXECUTABLE:fixture}), ION_CAPTURE_DIR:out, ION_CAPTURE_SCRIPT:script,
+    ...(smoke ? {ION_SMOKE:state} : {})}
 })
+launch(department || (streaming ? mode : '1'))
+if (department) {
+  const report = name => JSON.parse(readFileSync(join(out,name+'.json'),'utf8'))
+  const {jobId,...created} = report(department)
+  const rows = table => JSON.parse(execFileSync('/usr/bin/sqlite3',['-readonly','-json',join(out,'profile/v2/ion.sqlite3'),'SELECT body FROM '+table],{encoding:'utf8'})).map(row=>JSON.parse(row.body))
+  if (department==='live-department') {
+    const jobs = rows('jobs')
+    assert.equal(jobs.length,1)
+    const [job] = jobs
+    assert.deepEqual([job.id,job.status,job.readOnly,job.botId,job.department.id],[jobId,'done',true,created.botId,created.departmentId])
+    assert.equal(rows('turns')[0].departmentMentions[0].id,created.departmentId)
+    assert.ok(job.text.includes('olive-48391'))
+  }
+  const temporary = department==='live-temporary-department'
+  if (temporary) {
+    const jobs = rows('jobs')
+    assert.equal(jobs.length,2)
+    assert.equal(new Set(jobs.map(job=>job.botId)).size,2)
+    for (const job of jobs) {
+      assert.equal(job.status,'done')
+      assert.ok(job.temporary && job.readOnly && job.department.temporary)
+      assert.equal(job.department.id,jobs[0].department.id)
+      assert.notEqual(job.department.id,created.departmentId)
+      assert.ok(created.members.every(([,id])=>id!==job.botId))
+      assert.ok(job.text.includes(job.name==='French Editor'?'bleu-714':'gruen-285'))
+    }
+  }
+  const restart = temporary ? 'temporary-department-restart' : 'department-restart'
+  launch(restart,true)
+  assert.deepEqual(report(restart),created)
+  console.log('Passed',department,'and cold restart',created)
+  process.exit(0)
+}
+if (liveStream) {
+  console.log('ION_METRICS '+readFileSync(join(out,'live-challenge.json'),'utf8'))
+  process.exit(0)
+}
 if (streaming) {
-  console.log(readFileSync(join(out,timing+'.json'),'utf8'))
+  console.log(readFileSync(join(out,mode+'.json'),'utf8'))
   process.exit(0)
 }
 if (challenge) {

@@ -21,7 +21,8 @@ For real Codex sessions, use `npm start` with a signed-in account. Model request
 
 ## Build and test
 
-- `npm run build` creates a native package for the host.
+- `npm run build` creates a full native package with Codex included.
+- `npm run build:slim` reuses an installed Codex CLI. The smaller package includes Node and the ACP adapter. See [Slim setup](docs/desktop-development.md#slim-package).
 - `npm test` stages desktop assets, builds the debug helper for process checks and runs the Rust workspace tests.
 - `npm run test:ui` exercises the macOS webview with a scripted agent.
 - `npm run lint` and `npm run typecheck` check the renderer and tooling. See [all local checks](docs/desktop-development.md#check-the-active-checkout) for Rust formatting, Clippy and focused tests.
