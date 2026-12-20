@@ -1,0 +1,12 @@
+--- a/ui-smoke.cjs
++++ b/ui-smoke.cjs
+@@ -503,4 +503,9 @@
+     panel.querySelector('.ion-activity > summary').click()
+     panel.querySelector('.ion-activity details > summary').click()
++    // Let the disclosure click handlers finish scrolling before setting the test position.
++    new Promise(resolve => requestAnimationFrame(resolve))
++  }`)
++  await js(`{
++    const panel = ${panel}
+     document.querySelector('#thread').scrollTop += panel.parentElement.getBoundingClientRect().top - document.querySelector('#thread').getBoundingClientRect().top + 30
+   }`)

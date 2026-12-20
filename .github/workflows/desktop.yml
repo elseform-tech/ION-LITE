@@ -69,8 +69,10 @@ jobs:
         working-directory: ${{ runner.temp }}/electron
         timeout-minutes: 5
         run: |
+          patch -p1 < "$GITHUB_WORKSPACE/tests/electron-scroll.patch"
           if [ "$RUNNER_OS" = Linux ]; then
-            # The npm install leaves Electron's sandbox helper owned by the runner.
+            # Electron downloads its binary lazily. Configure the helper before first launch.
+            node_modules/.bin/install-electron
             helper=node_modules/electron/dist/chrome-sandbox
             sudo chown root:root "$helper"
             sudo chmod 4755 "$helper"
