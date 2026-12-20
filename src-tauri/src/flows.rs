@@ -365,3 +365,140 @@ fn ambiguous_or_persistent_permission_options_fail_closed() {
         assert_eq!(turn["activity"][0]["decision"], "decline");
     }
 }
+
+#[test]
+fn stream_snapshots_coalesce_and_reset_at_durable_boundaries() {
+    let (_home, state, project) = fixture();
+    let older = json!({"id":"prior","status":"done","text":"Earlier answer","jobs":[]});
+    let run = {
+        let mut d = state.lock().unwrap();
+        let mut next = d.projects.clone();
+        next[0]["tasks"] = json!([{
+            "id":"chat", "threads":{"chief":"private-session"},
+            "nativeThreads":{"chief":"private-native"}, "sessionBindings":{"chief":"private-binding"},
+            "turns":[older,{"id":"head","status":"working","text":"","jobs":[]}]
+        }]);
+        d.commit(next).unwrap();
+        Run::begin(&state, &mut d, text(&project), "chat").unwrap()
+    };
+    let snapshot = |tag| {
+        let value = state.lock().unwrap().snapshot(tag);
+        assert!(!value.to_string().contains("private-"));
+        value
+    };
+    let full = snapshot(None);
+    for key in ["threads", "nativeThreads", "sessionBindings"] {
+        assert!(full["projects"][0]["tasks"][0].get(key).is_none());
+    }
+    let tag = |v: &Value| Some(text(&v["version"]).to_owned());
+    assert_eq!(snapshot(tag(&full)), Value::Null);
+    for chunk in ["First", "First and second"] {
+        run.change(false, |task| {
+            last(task)["text"] = json!(chunk);
+            Ok(())
+        })
+        .unwrap();
+    }
+    // Skip the first notification. A single replacement must reconstruct the latest head.
+    let delta = snapshot(tag(&full));
+    let updates = list(&delta["projects"]["updates"]);
+    assert_eq!(updates.len(), 1);
+    let mut rebuilt = full["projects"].clone();
+    rebuilt[0]["tasks"][0]["turns"][1]["text"] = json!("First and second");
+    assert_eq!(
+        updates[0],
+        json!({"project":project,"turn":rebuilt[0]["tasks"][0]["turns"][1],"request":null})
+    );
+    for invalid in [
+        None,
+        Some("invalid".into()),
+        Some("0".into()),
+        Some(u64::MAX.to_string()),
+    ] {
+        assert_eq!(snapshot(invalid)["projects"], rebuilt);
+    }
+    for durable in [false, true] {
+        assert!(
+            run.change(durable, |task| {
+                last(task)["text"] = json!("must not publish");
+                Err("rejected".into())
+            })
+            .is_err()
+        );
+        assert_eq!(snapshot(tag(&delta)), Value::Null);
+        assert_eq!(snapshot(None)["projects"], rebuilt);
+    }
+    run.change(true, |task| {
+        task["threads"]["worker"] = json!("private-worker");
+        last(task)["text"] = json!("Saved");
+        Ok(())
+    })
+    .unwrap();
+    {
+        let d = state.lock().unwrap();
+        assert_eq!(d.store.load().unwrap(), d.projects);
+        let task = &d.projects[0]["tasks"][0];
+        assert_eq!(task["threads"]["worker"], "private-worker");
+        assert_eq!(task["threads"]["chief"], "private-session");
+        assert_eq!(task["sessionBindings"]["chief"], "private-binding");
+    }
+    let saved = snapshot(tag(&delta));
+    let turns = &saved["projects"][0]["tasks"][0]["turns"];
+    assert_eq!(turns[0], older);
+    assert_eq!(turns[1]["text"], "Saved");
+    assert_eq!(snapshot(tag(&full)), saved);
+    state.lock().unwrap().cancel(&run.project).unwrap();
+    run.finish(Err("cancelled".into()));
+    let stopped = snapshot(tag(&saved));
+    assert_eq!(
+        stopped["projects"][0]["tasks"][0]["turns"][1]["status"],
+        "stopped"
+    );
+    for durable in [false, true] {
+        assert!(
+            run.change(durable, |_| panic!("late callback ran"))
+                .is_err()
+        );
+    }
+    assert_eq!(snapshot(tag(&stopped)), Value::Null);
+    assert_eq!(snapshot(None), stopped);
+    assert_eq!(
+        state.lock().unwrap().store.load().unwrap()[0]["tasks"][0]["turns"],
+        stopped["projects"][0]["tasks"][0]["turns"]
+    );
+}
+
+#[test]
+fn failed_active_save_keeps_published_task_and_history() {
+    let (_home, state, project) = fixture();
+    let run = {
+        let mut d = state.lock().unwrap();
+        let task = d
+            .command(
+                "/api/turn",
+                &json!({"project":project,"prompt":"test","access":"approval"}),
+            )
+            .unwrap();
+        Run::begin(&state, &mut d, text(&project), text(&task)).unwrap()
+    };
+    let before = state.lock().unwrap().projects.clone();
+    assert!(
+        run.change(true, |task| {
+            task["threads"] = json!({"chief":"unsaved"});
+            last(task)["jobs"] = json!([{"id":"duplicate"},{"id":"duplicate"}]);
+            Ok(())
+        })
+        .is_err()
+    );
+    let d = state.lock().unwrap();
+    assert!(run.stopped() && d.failure.is_some());
+    assert_eq!(d.projects, before);
+    assert_eq!(d.store.load().unwrap(), before);
+}
+
+#[test]
+fn progress_is_separate_from_the_final_answer() {
+    let turn = workflow("Test progress", "approval", None);
+    assert_eq!(turn["messages"][0]["text"], "Counting");
+    assert_eq!(turn["text"], "Counted archives");
+}

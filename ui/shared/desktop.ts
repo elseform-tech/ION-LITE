@@ -1,6 +1,6 @@
-// The same renderer runs against the Electron oracle and this narrow IPC boundary.
+// The renderer accepts a full snapshot or a batch of active turn updates.
 import type { Channel as Stream } from '@tauri-apps/api/core'
-type Snapshot = { projects:unknown[], version:string, selected?:string, saveError?:string }
+type Snapshot = { projects:unknown[] | {updates:unknown[]}, version:string, selected?:string, saveError?:string }
 type Core = typeof import('@tauri-apps/api/core')
 declare global {
   interface Window {
@@ -34,8 +34,16 @@ window.ionDesktop = {
       busy=true
       try{while(dirty){dirty=false;await refresh()}}finally{busy=false}
     }
-    stream.onmessage=render
-    void call('subscribe',{stream}).then(render).catch(()=>setTimeout(render,500))
+    // Paint the latest text once per frame. A notification storm must not
+    // cause a round trip for every token or leave the last chunk unpainted.
+    let frame = 0
+    stream.onmessage=()=>{
+      if (!frame) frame = requestAnimationFrame(()=>{ frame = 0; void render() })
+    }
+    const subscribe = () => {
+      void call('subscribe',{stream}).then(render,()=>{ setTimeout(subscribe,500); void render() })
+    }
+    subscribe()
     window.addEventListener('focus',render)
   },
   media: (project,file) => 'ion-media://localhost/'+encodeURIComponent(project)+'/'+encodeURIComponent(file)

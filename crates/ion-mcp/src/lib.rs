@@ -25,6 +25,7 @@ const TOKEN: &str = "ION_MCP_TOKEN";
 pub struct Binding {
     socket: PathBuf,
     entry: Value,
+    tools: Arc<[Value]>,
     revoked: Arc<AtomicBool>,
     listener: Option<thread::JoinHandle<()>>,
 }
@@ -46,10 +47,13 @@ impl Binding {
             .map_err(|e| e.to_string())?;
         let socket = dir.join("mcp");
         let token = Uuid::new_v4().to_string();
+        let server = format!("ion_{}", Uuid::new_v4().simple());
+        let tools: Arc<[Value]> = tools.into();
         let revoked = Arc::new(AtomicBool::new(false));
         let mut binding = Self {
             listener: None,
-            entry: json!({"name":"ion","command":command,"args":["--ion-mcp"],
+            tools: tools.clone(),
+            entry: json!({"name":server,"command":command,"args":["--ion-mcp"],
                 "env":[{"name":SOCKET,"value":socket},{"name":TOKEN,"value":token}]}),
             socket,
             revoked: revoked.clone(),
@@ -82,6 +86,14 @@ impl Binding {
     pub fn server(&self) -> Value {
         self.entry.clone()
     }
+
+    pub fn allows(&self, server: &str, tool: &str) -> bool {
+        self.entry["name"] == server && registered(&self.tools, tool)
+    }
+}
+
+fn registered(tools: &[Value], name: &str) -> bool {
+    tools.iter().any(|tool| tool["name"] == name)
 }
 
 impl Drop for Binding {
@@ -164,7 +176,7 @@ fn serve(
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            if !args.is_object() || !tools.iter().any(|tool| tool["name"] == name) {
+            if !args.is_object() || !registered(tools, name) {
                 return send(stream, &error(-32602, "Unknown tool or invalid arguments"));
             }
             if revoked.load(Ordering::Acquire) {
@@ -247,6 +259,18 @@ mod tests {
         )
         .unwrap();
         let entry = binding.server();
+        let server = entry["name"].as_str().unwrap();
+        let suffix = server.strip_prefix("ion_").unwrap();
+        assert_eq!(suffix.len(), 32);
+        assert!(suffix.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert!(binding.allows(server, "echo"));
+        assert!(!binding.allows(server, "echo_extra"));
+        assert!(!binding.allows("ion", "echo"));
+        let other = Binding::new(Path::new("/bin/ion"), vec![tool.clone()], |_, args, _| {
+            Ok(args)
+        })
+        .unwrap();
+        assert!(!other.allows(server, "echo"));
         assert_eq!(entry["args"], json!(["--ion-mcp"]));
         assert_eq!(entry["env"][0]["name"], SOCKET);
         assert_eq!(entry["env"][1]["name"], TOKEN);

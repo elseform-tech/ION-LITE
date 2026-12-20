@@ -1,6 +1,6 @@
 # Delivery plan and open decisions
 
-**[Rebuild in progress · phase and gate tracker](progress.md)** Use the versioned Electron 0.1.0 profile only for migration and comparison. Start with one project, one Chief, one worker and a decision that survives restart. Expand only after that path works in a packaged build.
+**[Rebuild in progress · phase and gate tracker](progress.md)** Use the versioned Electron 0.1.0 profile only for migration and comparison. See the [Tauri setup and optional Electron archive](../desktop-development.md). Start with one project, one Chief, one worker and a decision that survives restart. Expand only after that path works in a packaged build.
 
 [Ion team technical handbook](walkthrough.html) · [Current app and development instructions](../../README.md)
 
@@ -55,8 +55,8 @@ A failed phase leaves the previous build in charge. Prevent concurrent writers a
 
 ## First contribution
 
-1. Follow the [Electron 0.1.0 baseline](electron-0.1.0.md#reproduce-the-baseline). Work outside your personal profile. Begin with [approval.test.mjs](../../approval.test.mjs) and the [smoke harness](../../ui-smoke.cjs).
-2. Pick one behavior, such as a late approval after cancellation. Describe the starting profile, events and expected history. Use a disposable folder and fake credentials. Prove the example against today's app before using it to judge the port.
+1. Follow the [Electron 0.1.0 baseline](electron-0.1.0.md#reproduce-the-baseline). Work outside your personal profile. In `$ION_ELECTRON_ROOT`, begin with `approval.test.mjs` and `ui-smoke.cjs`.
+2. Pick one behavior, such as a late approval after cancellation. Describe the starting profile, events and expected history. Use a disposable folder and fake credentials. Prove the example against the archived app before using it to judge the port.
 3. Propose a small change with the scenario, affected boundary, reproduction command, expected and observed results, limitations and rollback. Include both themes and keyboard evidence for UI changes. Request an independent reviewer for authority or data changes.
 4. Keep a test until its replacement catches the same failure. Document deliberate changes in the relevant chapter. Update reference images only with a reviewed reason.
 

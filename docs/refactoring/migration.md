@@ -2,7 +2,7 @@
 
 [Refactoring index](index.md)
 
-This runbook describes proposed release requirements. The source and rollback target are **Electron 0.1.0** with a local JSON profile. Rehearse every branch with synthetic profiles before enabling migration.
+This runbook describes proposed release requirements. The source and rollback target are [Electron 0.1.0](electron-0.1.0.md#reproduce-the-baseline) with a local JSON profile. JavaScript filenames below refer to that external archive. Rehearse every branch with synthetic profiles before enabling migration.
 
 ## Assign one owner
 
@@ -18,7 +18,7 @@ Keep the initial schema small.
 | Sessions | Task and role key, provider, account reference, endpoint, adapter identity, workspace, identifier type and opaque identifier |
 | Operations | Turn, caller, stable operation ID, argument fingerprint, status, result reference and explicit recovery link |
 
-Allowlist fields at every nesting level. Keep missing values distinct from explicit nulls. Preserve unknown data only in the restricted original backup. Report excluded field paths without values and stop for review if any exclusion may change behavior. Never activate imported credentials, pending approval requests or grants. Retain legitimate user messages and approval outcomes. Treat messages as sensitive even after filtering. Leave [executable selection](../../settings.mjs) and regression configuration intact and revalidate before first use.
+Allowlist fields at every nesting level. Keep missing values distinct from explicit nulls. Preserve unknown data only in the restricted original backup. Report excluded field paths without values and stop for review if any exclusion may change behavior. Never activate imported credentials, pending approval requests or grants. Retain legitimate user messages and approval outcomes. Treat messages as sensitive even after filtering. Leave executable selection (`settings.mjs`) and regression configuration intact and revalidate before first use.
 
 ## Cut over a profile
 
@@ -30,7 +30,7 @@ Allowlist fields at every nesting level. Keep missing values distinct from expli
 
 ## Preserve session boundaries
 
-[Ion's orchestrator](../../run.mjs) checkpoints durable thread IDs and keeps temporary threads in memory. [Codex](../../codex.mjs) owns its thread history. Import native IDs as native references. An ACP adapter must demonstrate that it can reopen the same provider thread in the correct workspace and role before Ion records a mapping. Otherwise retain the transcript, label the continuation as a new session and provide a scoped handoff. Never send an old prompt automatically. Recheck permissions on every new or resumed session.
+Ion's orchestrator (`run.mjs`) checkpoints durable thread IDs and keeps temporary threads in memory. Codex (`codex.mjs`) owns its thread history. Import native IDs as native references. An ACP adapter must demonstrate that it can reopen the same provider thread in the correct workspace and role before Ion records a mapping. Otherwise retain the transcript, label the continuation as a new session and provide a scoped handoff. Never send an old prompt automatically. Recheck permissions on every new or resumed session.
 
 Match the account and endpoint as well as the runtime and workspace. If identity or compatibility is uncertain, keep history local, explain the gap and offer a fresh session. Show the exact handoff text for opt-in editing. A user may start empty. New durable sessions on the supported Codex adapter must survive restart.
 
@@ -71,4 +71,4 @@ Keep a verified pre-upgrade snapshot until the rollback window closes. Show its 
 
 ## Release evidence
 
-Extend the scenarios in [server tests](../../server.test.mjs), [approval tests](../../approval.test.mjs) and [UI smoke checks](../../ui-smoke.cjs). Record build and adapter versions, fixture fingerprints, expected outcomes and observed results. Require successful rehearsals for both restore branches, unknown nested fields, duplicate startup, legacy drift, disk-full commits, crashes either side of import commit, lost tool replies, cancellation during approval, delayed child exit and unsupported session resume. Verify zero duplicate writes, no leaked grants and readable history after reopening. Hold release on any unexplained difference.
+Extend the scenarios in `server.test.mjs`, `approval.test.mjs` and UI smoke checks (`ui-smoke.cjs`). Record build and adapter versions, fixture fingerprints, expected outcomes and observed results. Require successful rehearsals for both restore branches, unknown nested fields, duplicate startup, legacy drift, disk-full commits, crashes either side of import commit, lost tool replies, cancellation during approval, delayed child exit and unsupported session resume. Verify zero duplicate writes, no leaked grants and readable history after reopening. Hold release on any unexplained difference.

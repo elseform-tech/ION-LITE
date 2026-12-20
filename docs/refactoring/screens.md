@@ -20,7 +20,7 @@ The versioned [checksum manifest](baselines/electron-0.1.0/SHA256SUMS) identifie
 
 ## Reproduce the reference state
 
-These captures use a disposable Northstar project, the [Electron smoke fixture](../../ui-smoke.cjs), a simulated Codex connection and synthetic model names. The capture run used a short approval reason and a named project. No command in the screenshot is a live request. The PNGs contain the rendered web content, excluding OS window decoration. The stored desktop images are 1180 × 787 px. The compact images are 660 × 480 px. The capture run used a device scale factor of one.
+These captures use a disposable Northstar project, the [archived Electron smoke fixture](electron-0.1.0.md#reproduce-the-baseline) (`ui-smoke.cjs`), a simulated Codex connection and synthetic model names. The capture run used a short approval reason and a named project. No command in the screenshot is a live request. The PNGs contain the rendered web content, excluding OS window decoration. The stored desktop images are 1180 × 787 px. The compact images are 660 × 480 px. The capture run used a device scale factor of one.
 
 1. Select the matching fixture, theme, content viewport, zoom, fonts and display scale. Match the available web content rectangle separately from the outer window size.
 2. Wait for fonts, layout and focus to settle. Freeze the same animation phase on both builds or mask only the moving parts. Substitute predictable data for nondeterministic labels. Record any mask and its reason.

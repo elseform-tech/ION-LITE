@@ -42,7 +42,7 @@ try {
   }
   const agent=start(join(runtime,'node'),[join(runtime,'codex-acp.mjs')])
   const lines=createInterface({input:agent.stdout})
-  agent.stdin.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'ion-lite',version:'0.2.0-alpha.1'}}})+'\n')
+  agent.stdin.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'ion-lite',version:'0.2.0-alpha.2'}}})+'\n')
   const [line]=await Promise.race([once(lines,'line'), once(lines,'close').then(()=>{throw Error('Adapter disconnected')})])
   const {result,error}=JSON.parse(line);assert(!error,JSON.stringify(error))
   assert.equal(result.protocolVersion,1)

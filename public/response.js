@@ -67,7 +67,7 @@ function link(anchor, pid, reveal, streaming) {
       file.append(' · Preview unavailable')
       host.finish?.(false)
     }
-    player.src = window.ionDesktop?.media(pid, path) ?? '/artifact/' + pid + '/' + encodeURIComponent(path)
+    player.src = window.ionDesktop.media(pid, path)
     host.append(player)
   }))
 }

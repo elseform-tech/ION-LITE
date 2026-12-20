@@ -16,6 +16,18 @@ const chief = { id: 'chief', name: 'Ion', kind: 'chief' }
 const kinds = ['engineering', 'design', 'research', 'qa']
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon)
 $('#logo').innerHTML = avatar('chief')
+const launch = $('#launch')
+launch.querySelector('.constellation').innerHTML =
+  '<div class="launch-track">' + kinds.map(kind => '<div>' + avatar(kind) + '</div>').join('') +
+  '</div>' + avatar('chief','working')
+function reveal() {
+  if (launch.hidden) return
+  launch.hidden = true
+  $('main').inert = $('#sidebar').inert = false
+}
+$('main').inert = $('#sidebar').inert = true
+// Slow or disconnected providers must never block access to saved history.
+setTimeout(reveal, 1600)
 const drafts = new Map()
 let projects = [], project, task, tag, pending, mode = 'approval'
 const modes = { approval:['shield-check','With approval'], full:['lock-open','Full access'] }
@@ -31,24 +43,14 @@ function replace(el, html) {
   }
 }
 
-async function post(action, data = {}) {
-  if (window.ionDesktop) return window.ionDesktop.post(action, { project: project?.id, ...data })
-  const response = await fetch('/api/' + action, {
-    method: 'POST', headers: { 'X-Ion': '1', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ project: project?.id, ...data })
-  })
-  if (!response.ok) throw new Error((await response.json()).error || 'Request failed.')
-  return (await response.json()).id
+function post(action, data = {}) {
+  return window.ionDesktop.post(action, { project: project?.id, ...data })
 }
 
 let serial = 0
 async function sync(select) {
   const request = ++serial
-  const headers = { 'X-Ion': '1' }
-  if (tag && !select) headers['If-None-Match'] = tag
-  const r = window.ionDesktop
-    ? await window.ionDesktop.state(headers['If-None-Match'])
-    : await fetch('/api/state', { headers })
+  const r = await window.ionDesktop.state(select ? undefined : tag)
   if (r.status === 304) return
   if (!r.ok) throw new Error('Unable to load Ion.')
   const list = await r.json()
@@ -379,7 +381,10 @@ function collaborationStatus(panel, turn, review, request) {
   const failed = quality?.checks?.find(c=>c.status !== 'passed')
   const issue = quality?.issue || (!finding && incomplete && failed && failed.name)
   const issues = [...new Set([finding,issue,turn.dispatchError].filter(text => text && text !== turn.error))]
-  const headline = ['Activity',label,total,working && request && 'Needs input',current].filter(Boolean).map(esc)
+  const waiting = working && !request && !count && !actions && !turn.text
+  summary.classList.toggle('starting', waiting)
+  const headline = ['Activity',label,total,working && request && 'Needs input',current,
+    waiting && (turn.startedAt ? 'Waiting for first reply' : 'Choosing a model')].filter(Boolean).map(esc)
   replace(summary.children[1], [...headline,outcome,duration].filter(Boolean).join(' · ') +
     issues.map(text => `<small class="error">${esc(text)}</small>`).join(''))
 }
@@ -1064,19 +1069,24 @@ $('#composer').onsubmit = async event => {
     }
     await sync()
   } catch (e) { failure(e) }
-  finally { pending = false; controls() }
+  finally {
+    pending = false
+    controls()
+    if (missedUpdate) void poll()
+  }
 }
 
+let missedUpdate = false
 async function poll() {
+  if (pending) { missedUpdate = true; return }
+  missedUpdate = false
   try {
-    if (!pending) await sync()
+    await sync()
     if ($('#notice').textContent === 'Disconnected from Ion.') notice()
   } catch { notice('Disconnected from Ion.') }
-  if (!window.ionDesktop) setTimeout(poll, projects.some(p => p.tasks.some(working)) ? 400 : 3500)
 }
-const settings = connect(post,modal,controls,()=>project,sync)
-if (window.ionDesktop) window.ionDesktop.subscribe(poll)
-else poll()
+const settings = connect(post,modal,controls,()=>project,sync,reveal)
+window.ionDesktop.subscribe(poll)
 
 const still = matchMedia('(prefers-reduced-motion: reduce)')
 let rest

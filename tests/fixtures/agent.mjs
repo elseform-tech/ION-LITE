@@ -23,6 +23,50 @@ function requireWorkspace() {
   assert.equal(readFileSync('.ion-fixture','utf8'),nonce)
 }
 
+async function approveDispatch(args) {
+  assert.equal(mode,'read-only')
+  const update = data => emit({method:'session/update',params:{sessionId,update:data}})
+  const start = (toolCallId,source) => update({sessionUpdate:'tool_call',toolCallId,
+    title:source+': ion_dispatch',kind:'execute',status:'in_progress',
+    rawInput:{server:source,tool:'ion_dispatch',arguments:args}})
+  const finish = toolCallId => update({sessionUpdate:'tool_call_update',toolCallId,status:'completed'})
+  async function check(toolCallId,allow,command=false) {
+    const id = randomUUID()
+    const toolCall = {toolCallId,kind:'execute',status:'pending'}
+    const params = {sessionId,toolCall,options:[
+      {optionId:'allow_once',kind:'allow_once',name:'Allow'},
+      {optionId:'cancel',kind:'reject_once',name:'Cancel'},
+    ]}
+    if (command) toolCall.rawInput = {command:'/bin/echo probe',cwd:process.cwd()}
+    else params._meta = {is_mcp_tool_approval:true}
+    emit({id,method:'session/request_permission',params})
+    const response = JSON.parse((await input.next()).value)
+    assert.equal(response.id,id)
+    const result = response.result.outcome
+    if (allow) assert.deepEqual(result,{outcome:'selected',optionId:'allow_once'})
+    else assert.ok(result.outcome==='cancelled' || (result.outcome==='selected' && result.optionId==='cancel'),
+      'Unexpected permission for '+toolCallId)
+  }
+  await check('missing',false)
+  await check('command',false,true)
+  start('foreign','ion_'+randomUUID().replaceAll('-',''))
+  await check('foreign',false)
+  finish('foreign')
+  start('stale',server.name)
+  finish('stale')
+  await check('stale',false)
+  start('stale',server.name)
+  await check('stale',false)
+  start('dispatch',server.name)
+  await check('dispatch',true)
+  await check('dispatch',false)
+  start('dispatch',server.name)
+  await check('dispatch',false)
+  update({sessionUpdate:'tool_call_update',toolCallId:'dispatch',status:'in_progress'})
+  await invoke('ion_dispatch',args)
+  finish('dispatch')
+}
+
 async function invoke(name,args) {
   const env = Object.fromEntries(server.env.map(({name,value}) => [name,value]))
   const child = spawn(server.command,server.args,{env:{...process.env,...env},stdio:['pipe','pipe','inherit']})
@@ -55,7 +99,7 @@ for await (const line of input) {
   } else if (method==='session/new' || method==='session/load') {
     sessionId = p.sessionId ?? randomUUID()
     mode = p.configOptions?.find(o=>o.configId==='mode')?.value
-    server = p.mcpServers.find(s=>s.name==='ion')
+    server = p.mcpServers.find(s=>/^ion_[0-9a-f]{32}$/.test(s.name))
     const select = (id,category,values) => ({
       id,name:id,type:'select',category,
       currentValue:p.configOptions?.find(o=>o.configId===id)?.value ?? values[0],
@@ -83,6 +127,18 @@ for await (const line of input) {
       assert.equal(mode,'workspace-write')
       writeFileSync('release.txt',assignment.slice('Write release '.length),{flag:'wx'})
       text = 'Wrote release.txt'
+    } else if (prompt==='Measure stream' || prompt==='Measure smoothness') {
+      for (let i=0;i<100;i++) {
+        const text = prompt==='Measure stream' ? 't'+Date.now()+' '
+          : 'Paragraph '+(i+1)+' · '+ 'This is a streaming response for a scrolling check. '.repeat(3)+'\n\n'
+        const content = {type:'text',text}
+        emit({method:'session/update',params:{sessionId,update:{sessionUpdate:'agent_message_chunk',content}}})
+        await new Promise(resolve=>setTimeout(resolve,40))
+      }
+      reply({stopReason:'end_turn'})
+      continue
+    } else if (prompt==='Test progress') {
+      emit({method:'session/update',params:{sessionId,update:{sessionUpdate:'agent_message_chunk',messageId:'progress',content:{type:'text',text:'Counting'}}}})
     } else if (prompt.includes('Test question')) {
       const response = await invoke('ion_ask_user',{question:'Which channel?'})
       text = JSON.parse(response).answers.answer.answers[0]
@@ -115,11 +171,11 @@ for await (const line of input) {
         : prompt.includes('copy') ? 'Read only copy' : 'Check release'
       const args = {operationId:'fixture-1',assignments:[{botId:'engineering',prompt:work,readOnly:!write}]}
       if (write) args.review = {botId:'qa',prompt:'Verify release file'}
-      await invoke('ion_dispatch',args)
+      await approveDispatch(args)
       text = 'Dispatch complete'
     }
     for (const chunk of [text.slice(0,3),text.slice(3)]) {
-      emit({method:'session/update',params:{sessionId,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:chunk}}}})
+      emit({method:'session/update',params:{sessionId,update:{sessionUpdate:'agent_message_chunk',messageId:'answer',content:{type:'text',text:chunk}}}})
     }
     reply({stopReason:'end_turn'})
   } else if (id!=null) emit({id,error:{code:-32601,message:'Unknown method'}})

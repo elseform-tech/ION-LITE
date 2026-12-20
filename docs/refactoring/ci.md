@@ -10,13 +10,13 @@ Pin the Node, npm and Rust toolchains and commit both lockfiles. Document the Li
 
 | Proposed root commands | Purpose |
 | --- | --- |
-| `npm ci`, `npm run typecheck`, `npm run lint`, `npm test` | Install locked dependencies and check TypeScript and UI behavior |
+| `npm ci`, `npm run typecheck`, `npm run lint`, `npm test` | Install locked dependencies, typecheck, lint, prepare assets and run Rust workspace tests |
 | `cargo fmt --all -- --check` | Check Rust formatting |
 | `cargo clippy --locked --workspace --all-targets -- -D warnings` | Reject warnings on the pinned toolchain |
 | `cargo test --locked --workspace` | Exercise workspace crates and SQLite with disposable data |
 | `npm run tauri build` | Build a host package with the repository’s pinned Tauri CLI |
 
-Define each script before requiring it in branch protection. Preserve existing Node tests under a separate migration job when the root test script changes ownership.
+Use [the desktop guide](../desktop-development.md#check-the-active-checkout) for the current command order. Run original Node tests in a separate external archive. The command oracle needs `ION_ELECTRON_ROOT` pointing to the extracted Electron revision and its installed dependencies.
 
 ## Proposed CI stages
 

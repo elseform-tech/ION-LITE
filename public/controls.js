@@ -5,7 +5,7 @@ import icons from './icons.js'
 const model = document.querySelector('#model')
 const effort = document.querySelector('#effort')
 const setup = document.querySelector('#setup')
-const labels = { status:'Checking Codex…', choose:'Choosing executable…', login:'Signing in…', auto:'Detecting Codex…', install:'Setting up Codex…' }
+const labels = { status:'Checking Codex…', choose:'Choosing executable…', login:'Signing in…', auto:'Detecting Codex…' }
 export const effortLabel = value => value === 'xhigh' ? 'Extra high' : value[0].toUpperCase() + value.slice(1)
 let info, busy, error, projectKey, last
 export const ready = () => !busy && !!info?.models.length && !!info.executable && (!info.requiresOpenaiAuth || info.signedIn)
@@ -97,7 +97,7 @@ const landscape = `<div class="vista" aria-hidden="true">
     <g fill="var(--near)">${[14,50,59,101,132,415,428,464,478].map((x,i)=>`<path transform="translate(${x} ${115+Math.min(x,480-x)*.28}) scale(${[1,.9,.55,.72,.56][i%5]})" d="M0 -47l-8 22h4l-10 18h6L-18 9h36L8-7h6L4-25h4Z"/>`).join('')}</g>
   </svg>${avatar('chief')}</div>`
 
-export function connect(post, modal, refresh, currentProject, sync) {
+export function connect(post, modal, refresh, currentProject, sync, reveal) {
   function show(initial = 'look') {
     const sections = [['look','Appearance',sun],['team','Team limits',teamIcon],['server','Codex',icons.cpu]]
     modal('Settings', `<div id="preferences">
@@ -152,8 +152,8 @@ export function connect(post, modal, refresh, currentProject, sync) {
       : !info ? 'Connection failed' : !installed ? 'Not installed' : login ? 'Signed out' : 'No models available')
     setup.hidden = ready()
     setup.disabled = !!busy
-    setup.textContent = labels[busy] || (error ? 'Check server settings' : login ? 'Sign in to Codex' : !installed ? 'Install Codex' : 'Check server settings')
-    setup.onclick = error || (installed && !login) ? () => show('server') : () => run(login ? 'login' : 'install')
+    setup.textContent = labels[busy] || (login && !error ? 'Sign in to Codex' : 'Check server settings')
+    setup.onclick = login && !error ? () => run('login') : () => show('server')
     model.parentElement.hidden = !ready()
     refresh()
     const editor = document.querySelector('#dialog[open] :is(#botForm,#routingForm)')
@@ -174,11 +174,10 @@ export function connect(post, modal, refresh, currentProject, sync) {
       panel.append(button)
     }
     if (login) add('login','Sign in to Codex','login')
-    if (!window.ionDesktop) add('install', installed ? 'Install latest Codex' : 'Install Codex','download')
     add('choose','Choose Codex executable…','folder-open')
     if (info?.custom || error) add('auto','Use automatic detection','cpu')
     add('status','Check connection','refresh')
-    if (window.ionDesktop && !currentProject()) add('import','Import Electron history…','archive')
+    if (!currentProject()) add('import','Import Electron history…','archive')
     const warning = document.createElement('div')
     warning.className = 'error'
     warning.role = 'alert'
@@ -214,6 +213,6 @@ export function connect(post, modal, refresh, currentProject, sync) {
       if (!document.querySelector('dialog[open]') && action !== 'status') show('server')
     } finally { busy = null; paint() }
   }
-  run('status')
+  run('status').finally(reveal)
   return show
 }

@@ -8,6 +8,10 @@ static void fail(NSString *reason) {
 static void capture(WKWebView *view, int step, NSString *script) {
     BOOL smoke = NSProcessInfo.processInfo.environment[@"ION_SMOKE"] != nil;
     NSArray *states = smoke ? @[@"chat", @"stop", @"permission", @"denied", @"dispatch", @"history"] : @[@"start", @"limits", @"team", @"question", @"approval", @"activity", @"compact"];
+    if (NSProcessInfo.processInfo.environment[@"ION_LIVE"]) states = @[@"live-chat", @"live-dispatch"];
+    if ([NSProcessInfo.processInfo.environment[@"ION_LIVE"] isEqualToString:@"challenge"]) states = @[@"live-challenge"];
+    if ([NSProcessInfo.processInfo.environment[@"ION_SMOKE"] isEqualToString:@"stream"]) states = @[@"stream"];
+    if ([NSProcessInfo.processInfo.environment[@"ION_SMOKE"] isEqualToString:@"smooth"]) states = @[@"smooth"];
     NSString *theme = step % 2 ? @"dark" : @"light";
     NSString *state = states[smoke ? step : step/2];
     if ([state isEqual:@"compact"] && step % 2 == 0) {
@@ -16,6 +20,12 @@ static void capture(WKWebView *view, int step, NSString *script) {
     }
     [view callAsyncJavaScript:script arguments:@{@"state":state, @"theme":theme} inFrame:nil
         inContentWorld:WKContentWorld.pageWorld completionHandler:^(id ready, NSError *error) {
+        if ([ready isKindOfClass:NSDictionary.class]) {
+            NSString *folder = NSProcessInfo.processInfo.environment[@"ION_CAPTURE_DIR"];
+            NSString *file = [folder stringByAppendingPathComponent:[state stringByAppendingPathExtension:@"json"]];
+            if (![[NSJSONSerialization dataWithJSONObject:ready options:0 error:nil] writeToFile:file atomically:YES]) fail(@"Cannot save metrics");
+            ready = @YES;
+        }
         if (error) NSLog(@"Snapshot state %@ failed: %@",state,error);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
             WKSnapshotConfiguration *config = [WKSnapshotConfiguration new];

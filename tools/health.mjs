@@ -8,7 +8,7 @@ const counts = {}
 for (const path of files) {
   if (!/\.(?:[cm]?js|ts|rs|m|html|css|sql)$/.test(path) || path.startsWith('docs/')) continue
   const area = /(?:^tests\/|\/tests\/|\.test\.|ui-smoke|visual-oracle|\/tests\.rs|\/flows\.rs|\/performance\.rs|^fuzz\/)/.test(path)
-    ? 'tests and fixtures' : path.startsWith('crates/') ? path.split('/')[1] : path.split('/').length === 1 ? 'Electron' : path.split('/')[0]
+    ? 'tests and fixtures' : path.startsWith('crates/') ? path.split('/')[1] : path.split('/').length === 1 ? 'root tooling' : path.split('/')[0]
   counts[area] = (counts[area] ?? 0) + readFileSync(path,'utf8').split(/\n/).length - 1
 }
 console.table(counts)

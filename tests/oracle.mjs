@@ -1,9 +1,28 @@
 // Run with node tests/oracle.mjs from the workspace root.
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {mkdtempSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {isAbsolute, join, sep} from 'node:path'
+import {pathToFileURL} from 'node:url'
+
+async function loadOracle() {
+  const root = process.env.ION_ELECTRON_ROOT
+  try {
+    if (!root || !isAbsolute(root)) throw Error('Missing or relative source directory')
+    const server = realpathSync(join(root,'server.mjs'))
+    if (server.startsWith(realpathSync(join(import.meta.dirname,'..')) + sep))
+      throw Error('The active checkout cannot serve as its own oracle')
+    const pkg = JSON.parse(readFileSync(join(root,'package.json'),'utf8'))
+    if (pkg.name !== 'ion-lite' || pkg.version !== '0.1.0') throw Error('Expected Ion Lite 0.1.0')
+    const oracle = await import(pathToFileURL(server))
+    if (typeof oracle.update !== 'function' || typeof oracle.state !== 'function')
+      throw Error('Missing server exports')
+    return oracle
+  } catch (error) {
+    throw Error(`${error.message}. Set ION_ELECTRON_ROOT to an absolute path to the separate Electron 0.1.0 source directory. See docs/desktop-development.md.`, {cause:error})
+  }
+}
 
 const home = realpathSync(mkdtempSync(join(tmpdir(),'ion-oracle-')))
 process.env.ION_HOME = home
@@ -13,7 +32,7 @@ try {
   writeFileSync(join(home,'projects.json'), JSON.stringify([{
     id:project, cwd:home, bots:[], departments:[], tasks:[{id:task,title:'Draft',turns:[]}],
   }]))
-  const {update,state} = await import('../server.mjs')
+  const {update,state} = await loadOracle()
   const read = () => JSON.parse(state().body)
   const cases = [], expected = []
   function check(action, fields, reject=false) {

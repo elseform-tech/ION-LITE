@@ -143,13 +143,38 @@ fn agent(run: &Run, p: &Value, item: &Value, prompt: String) -> Reply {
         c["sessionId"] = previous["sessionId"].clone();
         c["accountScope"] = previous["accountScope"].clone();
     }
+    let mut seen_calls = std::collections::HashSet::new();
+    let mut pending = std::collections::HashSet::<String>::new();
     let mut stream = String::new();
-    let mut paint = None;
     let bot = item["name"].as_str().unwrap_or("Chief");
     let result = ion_acp::run(&c, &run.cancel, &mut |event| {
         let params = &event["params"];
+        if event["method"] == "ion/message_complete" {
+            stream.clear();
+            let _ = run.change(false, |task| {
+                let record = owner(task, item, chief)?;
+                if record["messages"].is_null() {
+                    record["messages"] = json!([]);
+                }
+                record["messages"]
+                    .as_array_mut()
+                    .ok_or("Invalid messages")?
+                    .push(json!({"text":params["text"], "at":now()}));
+                Ok(())
+            });
+            return Value::Null;
+        }
         if event["method"] == "session/request_permission" {
-            let answer = permission(run, params, bot, &p["cwd"]);
+            let call = &params["toolCall"];
+            let local = pending.remove(text(&call["toolCallId"]));
+            let mcp = params["_meta"]["is_mcp_tool_approval"] == true;
+            if mcp && (!local || call["kind"] != "execute" || !call["rawInput"].is_null()) {
+                return Value::Null;
+            }
+            if !mcp && (read_only || local) {
+                return Value::Null;
+            }
+            let answer = permission(run, params, bot, &p["cwd"], mcp);
             let approved = answer["outcome"]["outcome"] == "selected"
                 && list(&params["options"]).iter().any(|o| {
                     o["kind"] == "allow_once" && o["optionId"] == answer["outcome"]["optionId"]
@@ -168,13 +193,31 @@ fn agent(run: &Run, p: &Value, item: &Value, prompt: String) -> Reply {
         match text(&u["sessionUpdate"]) {
             "agent_message_chunk" if u["content"]["type"] == "text" => {
                 stream.push_str(text(&u["content"]["text"]));
-                let at = now();
-                if paint.is_some_and(|prev| at.saturating_sub(prev) < 60) {
-                    return Value::Null;
-                }
-                paint = Some(at);
             }
-            "tool_call" | "tool_call_update" => {}
+            "tool_call" | "tool_call_update" => {
+                let id = text(&u["toolCallId"]);
+                let raw = &u["rawInput"];
+                // Only an active call to this assignment's own server may be
+                // acknowledged once. Never infer authority from a title.
+                if u["sessionUpdate"] == "tool_call"
+                    || !raw.is_null()
+                    || matches!(text(&u["status"]), "completed" | "failed" | "cancelled")
+                {
+                    pending.remove(id);
+                }
+                if u["sessionUpdate"] == "tool_call"
+                    && !id.is_empty()
+                    && seen_calls.insert(id.to_owned())
+                    && u["kind"] == "execute"
+                    && matches!(text(&u["status"]), "pending" | "in_progress")
+                    && raw["arguments"].is_object()
+                    && binding
+                        .as_ref()
+                        .is_some_and(|b| b.allows(text(&raw["server"]), text(&raw["tool"])))
+                {
+                    pending.insert(id.to_owned());
+                }
+            }
             _ => return Value::Null,
         }
         let _ = run.change(false, |task| {
@@ -230,7 +273,7 @@ fn activity<'a>(item: &'a mut Value, u: &Value) -> &'a mut Value {
     }
     &mut actions[index]
 }
-fn permission(run: &Run, p: &Value, bot: &str, cwd: &Value) -> Value {
+fn permission(run: &Run, p: &Value, bot: &str, cwd: &Value, mcp: bool) -> Value {
     let tool = &p["toolCall"];
     let raw = &tool["rawInput"];
     let cmd = text(&raw["command"]);
@@ -243,8 +286,9 @@ fn permission(run: &Run, p: &Value, bot: &str, cwd: &Value) -> Value {
         return json!({"outcome":{"outcome":"cancelled"}});
     }
     let working = std::path::Path::new(text(&raw["cwd"]));
-    let mut allow = false;
-    if tool["kind"] == "execute"
+    let mut allow = mcp && options.iter().filter(|o| o["kind"] == "allow_once").count() == 1;
+    if !mcp
+        && tool["kind"] == "execute"
         && working.starts_with(text(cwd))
         && working.is_dir()
         && working.canonicalize().as_deref().ok() == Some(working)

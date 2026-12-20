@@ -7,7 +7,13 @@ import { fileURLToPath } from 'node:url'
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)))
 if (process.platform !== 'darwin') throw Error('Requires macOS WebKit')
-const smoke = process.argv.includes('--smoke')
+const schedule = process.argv.includes('--schedule')
+const challenge = schedule || process.argv.includes('--challenge')
+const live = challenge || process.argv.includes('--live')
+const timing = process.argv.includes('--smooth') ? 'smooth' : 'stream'
+const streaming = process.argv.includes('--'+timing)
+if (live && streaming) throw Error('Run stream timing separately from live checks')
+const smoke = live || streaming || process.argv.includes('--smoke')
 const out = mkdtempSync(join(tmpdir(), 'ion-oracle-'))
 console.log('Visual artifacts:', out)
 const run = (cmd, args, options) => execFileSync(cmd, args, { stdio:'inherit', ...options })
@@ -17,6 +23,18 @@ const object = join(out,'capture.o')
 const diff = join(out,'diff')
 const project = join(out,'Northstar')
 mkdirSync(project)
+let script = resolve(smoke ? 'tools/visual-oracle/smoke.js' : 'tools/visual-oracle/states.js')
+if (challenge) {
+  const {seed} = await import(schedule ? './visual-oracle/schedule.mjs' : './visual-oracle/challenge.mjs')
+  const task = {...seed(project), schedule}
+  const source = readFileSync(script,'utf8')
+  script = join(out,'challenge.js')
+  writeFileSync(script, source.replace('task = null', () => 'task = '+JSON.stringify(task)))
+}
+if (live) {
+  console.log('Live Codex test uses the signed-in account and consumes model quota.')
+  if (!challenge) writeFileSync(join(project,'sample.txt'), 'olive-48391\n')
+}
 if (!smoke) run('clang', ['-fobjc-arc','tools/visual-oracle/diff.m','-framework','AppKit','-o',diff])
 run('clang', ['-fobjc-arc','-c','tools/visual-oracle/capture.m','-o',object])
 accessSync(fixture, constants.X_OK)
@@ -25,11 +43,33 @@ const windows = [{...config.app.windows[0], height:787, incognito:true}]
 run('cargo', ['rustc','--offline','-p','ion-lite','--bin','ion-lite','--','--cfg','ion_visual_oracle',
   '-C','link-arg='+object], {env:{...process.env, TAURI_CONFIG:JSON.stringify({app:{windows}})}})
 run(resolve(process.env.CARGO_TARGET_DIR || 'target','debug/ion-lite'), ['--project='+project], {
-  timeout:smoke ? 90000 : 45000, killSignal:'SIGKILL',
-  env:{PATH:process.env.PATH, HOME:out, TMPDIR:out, ION_HOME:join(out,'profile'),
-    ION_ACP_EXECUTABLE:fixture, ION_CAPTURE_DIR:out, ION_CAPTURE_SCRIPT:resolve(smoke ? 'tools/visual-oracle/smoke.js' : 'tools/visual-oracle/states.js'),
-    ...(smoke ? {ION_SMOKE:'1'} : {})}
+  timeout:challenge ? 420000 : live ? 240000 : smoke ? 90000 : 45000, killSignal:'SIGKILL',
+  env:{PATH:process.env.PATH, HOME:live ? process.env.HOME : out, TMPDIR:out, ION_HOME:join(out,'profile'),
+    ...(live ? {ION_LIVE:challenge ? 'challenge' : 'basic',CODEX_HOME:process.env.CODEX_HOME} : {ION_ACP_EXECUTABLE:fixture}), ION_CAPTURE_DIR:out, ION_CAPTURE_SCRIPT:script,
+    ...(smoke ? {ION_SMOKE:streaming?timing:'1'} : {})}
 })
+if (streaming) {
+  console.log(readFileSync(join(out,timing+'.json'),'utf8'))
+  process.exit(0)
+}
+if (challenge) {
+  accessSync(join(out,'live-challenge.png'))
+  if (schedule) {
+    const job=execFileSync('/usr/bin/sqlite3',['-readonly', join(out,'profile/v2/ion.sqlite3'),
+      "SELECT count(*) FROM jobs WHERE json_extract(body,'$.status')='done' AND json_extract(body,'$.botId')='engineering' AND json_extract(body,'$.readOnly')=1"],{encoding:'utf8'})
+    if (job.trim()!=='1') throw Error('Expected one completed read-only Engineering assignment')
+    console.log('Passed live schedule and Engineering dispatch')
+  } else {
+    const {verify} = await import('./visual-oracle/challenge.mjs')
+    console.log('Passed live stock ledger:',verify(project),'sandboxed checks')
+  }
+  process.exit(0)
+}
+if (live) {
+  for (const step of ['live-chat','live-dispatch']) accessSync(join(out,step+'.png'))
+  console.log('Passed live Codex chat and Engineering file read.')
+  process.exit(0)
+}
 if (smoke) {
   for (const step of ['chat','stop','permission','denied','dispatch','history']) accessSync(join(out,step+'.png'))
   console.log('Passed native chat, stop, permission, denial, Engineering dispatch and chat history.')

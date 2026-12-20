@@ -2,11 +2,11 @@
 
 [Phase and gate tracker](refactoring/progress.md) · [CI workflow](../.github/workflows/desktop.yml)
 
-Use `codex/ion-lite-tauri` for the Tauri rebuild. Electron 0.1.0 remains the reference. The comparisons below cover selected behaviors and screens. Full parity is still unverified.
+Use `codex/ion-lite-tauri` for the Tauri rebuild. This checkout runs Tauri. Electron 0.1.0 is an optional external reference. The comparisons below cover selected behaviors and screens. Full parity is still unverified.
 
 ## Set up
 
-For the CI toolchain use Node 24.24.0 and Rust 1.98.0 with rustfmt and Clippy. Use macOS 14+ or Linux on arm64 or x64, Node 22.12+ with npm, stable Rust with Cargo and a graphical session. Install Xcode Command Line Tools on macOS and verify that the SQLite CLI is available at `/usr/bin/sqlite3` for package smoke. On Linux install a C/C++ toolchain, pkg-config, WebKitGTK 4.1 development files, OpenSSL, librsvg and Ayatana AppIndicator and libxdo development packages. See the workflow for the Ubuntu graphical smoke dependencies.
+For the CI toolchain use Node 24.24.0 and Rust 1.98.0 with rustfmt and Clippy. Use macOS 14+ or Linux on arm64 or x64, Node 22.18+ on the 22.x line or Node 24+ with npm, stable Rust with Cargo and a graphical session. Install Xcode Command Line Tools on macOS and verify that the SQLite CLI is available at `/usr/bin/sqlite3` for package smoke. On Linux install the `sqlite3` CLI for fault injection, a C/C++ toolchain, pkg-config, WebKitGTK 4.1 development files, OpenSSL, librsvg and Ayatana AppIndicator and libxdo development packages. See the workflow for the Ubuntu graphical smoke dependencies.
 
 From the repository root in a clean checkout, run these commands in one shell. Keep optional npm dependencies enabled. [Desktop preparation](../tools/prepare-desktop.mjs) copies the host Node runtime, Codex and its ACP adapter into the app resources.
 
@@ -21,10 +21,12 @@ printf 'Open this disposable project in Ion: %s\n' "$scratch/sample"
 
 ## Run Tauri without an account
 
+Use `npm start` for development and `npm run build` for a native bundle. The aliases `npm run start:desktop` and `npm run build:desktop` remain available.
+
 ```sh
 ION_HOME="$scratch/desktop" \
 ION_ACP_EXECUTABLE="$PWD/tests/fixtures/agent.mjs" \
-npm run start:desktop
+npm start
 ```
 
 Open the printed sample folder. The [fixture](../tests/fixtures/agent.mjs) must be executable and have Node on PATH. It replaces the adapter for this launch only. Use a fresh chat for each case and match capitalization.
@@ -38,30 +40,47 @@ Open the printed sample folder. The [fixture](../tests/fixtures/agent.mjs) must 
 
 Quit and rerun with the same profile to inspect saved history. The dev script disables file watching, so restart after edits. Omitting `ION_ACP_EXECUTABLE` selects the normal Codex path and may require sign-in. `ION_HOME` isolates Ion data only. Keep real projects and credentials out of fixture runs.
 
-## Compare with Electron
+## Check the active checkout
 
-Quit Tauri first. Launch Electron with its own profile and open the sample folder. Live Electron requests use the local Codex CLI. Its UI smoke test simulates Codex.
-
-```sh
-ION_HOME="$scratch/electron" npm start
-```
-
-After quitting Electron, run the checks from the repository root.
+Quit the app and run these checks from the Tauri repository root. `npm test` prepares desktop assets and builds `target/debug/ion-lite` before running `cargo test --workspace --locked`. The [process tests](../src-tauri/src/flows.rs) launch that executable as a stdio helper, even when Cargo uses a custom target directory for tests.
 
 ```sh
 npm run lint
-npm test
-npm run test:ui
 npm run typecheck
-npm run prepare:desktop
 cargo fmt --all -- --check
-cargo build --locked -p ion-lite
-cargo test --locked --workspace
+npm test
 cargo clippy --locked --workspace --all-targets -- -D warnings
+```
+
+## Compare with Electron
+
+The historical tests, command oracle and backend benchmark need the archived source. From the Tauri root, export the pinned revision into a fresh directory outside the checkout. Use a clone containing that commit. Keep the environment variable set for this shell. The oracle and benchmark execute code from that directory, so use only a trusted archive.
+
+```sh
+baseline=93d2cf9ae64bcc75161bb4920d0da6dc9dcbe832
+git cat-file -e "$baseline^{commit}" || exit 1
+export ION_ELECTRON_ROOT="$(cd "$scratch" && pwd -P)/electron-source"
+mkdir "$ION_ELECTRON_ROOT"
+git archive "$baseline" | tar -xf - -C "$ION_ELECTRON_ROOT"
+(cd "$ION_ELECTRON_ROOT" && npm ci)
 node tests/oracle.mjs
 ```
 
-The [command oracle](../tests/oracle.mjs) compares project command results and resulting state between JavaScript and Rust. On macOS run both modes after building.
+The [command oracle](../tests/oracle.mjs) compares the archived JavaScript commands and resulting state against Rust. To rerun the original Node tests and graphical smoke, use the external directory. The old smoke harness simulates Codex and can time out on hidden windows. The later harness fixes recorded in [the tracker](refactoring/progress.md#run-evidence) postdate this archive.
+
+```sh
+(cd "$ION_ELECTRON_ROOT" && npm test && npm run test:ui)
+```
+
+For manual comparison or import rehearsal, quit Tauri, launch Electron below and open the sample folder. Live Electron requests use the local Codex CLI. Quit Electron before resuming Tauri.
+
+```sh
+(cd "$ION_ELECTRON_ROOT" && ION_HOME="$scratch/electron" npm start)
+```
+
+## Check the native UI
+
+On macOS, run these from the Tauri root after the workspace build. They use checked-in screenshots and the synthetic agent, so no Electron checkout is required. In this checkout, `npm run test:ui` prepares assets and runs the first command.
 
 ```sh
 node tools/visual-oracle.mjs --smoke
@@ -72,6 +91,31 @@ The [native smoke](../tools/visual-oracle/smoke.js) exercises chat, stop, permis
 
 Run `node tools/compare.mjs <captured-output-dir>` with the directory containing `results.json` from the full run. Open `comparison/index.html` inside that directory to inspect the originals, captures and differences. The [comparison builder](../tools/compare.mjs) verifies the baseline checksums first.
 
+### Offline stream timing
+
+On macOS, finish [setup](#set-up) and `npm run prepare:desktop`. Run the Tauri command from the checkout root. For the optional [Electron equivalent](../tools/benchmark-electron.cjs), first extract and install the [external baseline](#compare-with-electron) and keep `ION_ELECTRON_ROOT` exported. Run each separately on the same idle host.
+
+```sh
+node tools/visual-oracle.mjs --stream
+"$ION_ELECTRON_ROOT/node_modules/.bin/electron" tools/benchmark-electron.cjs
+```
+
+Both use disposable projects and simulated responses with 100 timestamps spaced roughly 40 ms apart. Compare the number of DOM updates and median and p95 delay from emission to DOM observation. The measurement excludes screen paint and real model latency. Both print JSON. Tauri also saves `stream.json` in the printed directory.
+
+Run `node tools/visual-oracle.mjs --smooth` separately to type a draft, scroll away from the latest message and press Stop during a long simulated response. Inspect `smooth.json` for animation frame gaps, scroll drift and time to observe cancellation. Frame callbacks approximate responsiveness and cannot prove that every frame reached the screen. The macOS pull request workflow saves both offline reports.
+
+### Opt-in live Codex checks
+
+**These macOS author checks send real prompts and consume model quota. Keep them out of CI.** Complete [setup](#set-up), run `npm run prepare:desktop` and use a signed-in Codex account. The [runner](../tools/visual-oracle.mjs) creates a temporary Northstar project and Ion profile but retains your home directory and Codex configuration. The agent can execute code locally. Review the task scripts and use an account and environment suitable for that access. Inspect captures and project files before sharing them.
+
+Choose one command per run. Live flags cannot be combined with `--stream` or `--smooth`.
+
+| Command | What it exercises |
+| --- | --- |
+| `node tools/visual-oracle.mjs --live` | Check an arithmetic reply and an Engineering assignment that reads the seeded sample file. |
+| `node tools/visual-oracle.mjs --challenge` | Ask Codex to write and test a Python stock ledger. The [verifier](../tools/visual-oracle/challenge.mjs) executes the generated script using Python 3 located by `xcrun`. Only this verification step uses the harness’s macOS `sandbox-exec` policy. |
+| `node tools/visual-oracle.mjs --schedule` | Check the exact [schedule solution](../tools/visual-oracle/schedule.mjs) including tie-breaking. Use `/usr/bin/sqlite3` to confirm one completed read-only Engineering assignment. |
+
 ## Rehearse a history import
 
 Close both apps after creating a project in the disposable Electron profile. Keep the source unchanged. Launch Tauri with a new empty profile and the fixture.
@@ -79,10 +123,30 @@ Close both apps after creating a project in the disposable Electron profile. Kee
 ```sh
 mkdir "$scratch/import"
 cp "$scratch/electron/projects.json" "$scratch/history.json"
-ION_HOME="$scratch/import" ION_ACP_EXECUTABLE="$PWD/tests/fixtures/agent.mjs" npm run start:desktop
+ION_HOME="$scratch/import" ION_ACP_EXECUTABLE="$PWD/tests/fixtures/agent.mjs" npm start
 ```
 
 Before adding any project, choose **Settings → Codex → Import Electron history…** and select the copied `history.json`. Check the roster and chat order. Quit and repeat the launch command twice with the same profile to check for duplicates. This exercises import only. See [migration and recovery](refactoring/migration.md) for rollback requirements.
+
+## Compare performance
+
+After [setup](#set-up), run `npm test` and follow [Compare with Electron](#compare-with-electron) to set `ION_ELECTRON_ROOT`. Run the [backend comparison](../tools/benchmark-stream.mjs) from the Tauri root.
+
+```sh
+node tools/benchmark-stream.mjs
+```
+
+The script loads the archived JavaScript in memory and runs the Rust host benchmark in release mode. It checks matching payload sizes and persisted text for histories of 1 and 1,000 turns with 1,024 bytes of text per turn. Each row reports median and p95 nanoseconds across 41 samples after warmup. Full snapshots, active-turn deltas and synchronous saves measure different work. Electron replaces a JSON file and Rust updates SQLite rows. The comparison excludes IPC, rendering, deferred saves and live model requests.
+
+On macOS, use a packaged Electron 0.1.0 `Ion.app` and the Tauri build under `dist/tauri/Ion Lite.app`. To stage a fresh Tauri bundle after `npm run build`, use the commands below with an empty destination. Replace the example Electron path.
+
+```sh
+mkdir -p dist/tauri
+ditto "target/release/bundle/macos/Ion Lite.app" "dist/tauri/Ion Lite.app"
+node tools/benchmark-desktop.mjs "/path/to/Ion.app" 5
+```
+
+The [desktop comparison](../tools/benchmark-desktop.mjs) alternates launch order over five pairs with fresh and reused profiles. Timing ends at the synthetic catalog request. The two apps use different protocol calls, and neither marker establishes when the UI is interactive. Summed process RSS can double-count shared pages. Avoid concurrent WebKit launches because the script attributes newly observed WebKit helpers to Tauri.
 
 ## Reproduce focused checks
 
@@ -108,13 +172,13 @@ cargo deny --locked check advisories
 
 ## Package and recover
 
-Run `npm run build:desktop` for a host Tauri bundle under `target/release/bundle/` with the default Cargo target directory. Run `npm run build` for Electron in `dist/`. On macOS, run `node tools/package-smoke.mjs` after building the app bundle. The [package smoke](../tools/package-smoke.mjs) checks the bundled versions and initializes the real Codex ACP adapter without sending a prompt. It then uses a synthetic catalog for two cold app launches with the same temporary profile and checks for one saved project each time. To check an extracted bundle, pass its quoted `Contents` path to the script. Authenticated requests and session continuity need separate evidence.
+Run `npm run build` for a host Tauri bundle under `target/release/bundle/` with the default Cargo target directory. On macOS, run `node tools/package-smoke.mjs` after building the app bundle. The [package smoke](../tools/package-smoke.mjs) checks the bundled versions and initializes the real Codex ACP adapter without sending a prompt. It then uses a synthetic catalog for two cold app launches with the same temporary profile and checks for one saved project each time. To check an extracted bundle, pass its quoted `Contents` path to the script. Authenticated requests and session continuity need separate evidence.
 
 For a local macOS test archive, build an unsigned app and apply an ad hoc signature to a disposable copy. This signs without a developer identity and does not provide notarization. Verify the extracted copy before sharing test results.
 
 ```sh
 set -e
-npm run build:desktop -- --no-sign --bundles app -- --locked
+npm run build -- --no-sign --bundles app -- --locked
 stage="$(mktemp -d)"
 ditto "target/release/bundle/macos/Ion Lite.app" "$stage/Ion Lite.app"
 codesign --force --deep --sign - "$stage/Ion Lite.app"
@@ -127,4 +191,4 @@ shasum -a 256 "$stage/desktop.zip"
 
 For an unknown dispatch outcome, inspect Activity and the workspace before any recovery attempt. [Dispatch](../src-tauri/src/team.rs) caches full replies in memory and saves only a success flag as the result. Do not replay a prompt to recover a missing reply.
 
-To return to Electron, quit both apps, preserve local changes, switch to `main` and rerun `npm ci`. For the preserved 0.1.0 baseline, use `git switch backup/ion-lite-electron-0.1.0` instead. Reuse only the Electron scratch profile. Switching branches does not restore profile data or undo workspace edits.
+To reopen the reference, use the [external Electron launch](#compare-with-electron) and the original disposable Electron profile. Keep the apps closed while switching. The alpha has no reverse export. Reopening the older profile cannot restore workspace edits or subsequent Tauri history.

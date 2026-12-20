@@ -42,6 +42,7 @@ pub struct Desktop {
     requests: Vec<Pending>,
     pub channel: Option<Channel<u64>>,
     pub version: u64,
+    full_version: u64,
     pub connection: Value,
     pub models: Value,
     pub home: PathBuf,
@@ -60,6 +61,7 @@ impl Desktop {
             requests: vec![],
             channel: None,
             version: 1,
+            full_version: 1,
             connection,
             models: json!([]),
             home: home.into(),
@@ -67,6 +69,10 @@ impl Desktop {
         })
     }
     pub fn notify(&mut self) {
+        self.full_version = self.version + 1;
+        self.notify_stream();
+    }
+    fn notify_stream(&mut self) {
         self.version += 1;
         if let Some(ch) = self.channel.as_ref() {
             let _ = ch.send(self.version);
@@ -76,6 +82,21 @@ impl Desktop {
         let version = self.version.to_string();
         if self.selected.is_none() && etag.as_ref() == Some(&version) {
             return Value::Null;
+        }
+        // A client may miss several notifications. Send all active heads if
+        // nothing structural has changed since its last accepted snapshot.
+        if self.selected.is_none()
+            && etag
+                .and_then(|v| v.parse::<u64>().ok())
+                .is_some_and(|v| v >= self.full_version && v < self.version)
+        {
+            let updates: Vec<_> = list(&self.projects).iter()
+                .filter(|p| self.runs.contains_key(text(&p["id"])))
+                .map(|p| {
+                    let request = self.requests.iter().find(|r| p["id"] == r.project).map(|r| &r.request);
+                    json!({"project":p["id"], "turn":list(&p["tasks"][0]["turns"]).last(), "request":request})
+                }).collect();
+            return json!({"projects":{"updates":updates},"version":version,"saveError":self.failure});
         }
         let mut projects = self.projects.clone();
         for p in projects.as_array_mut().unwrap() {
@@ -99,9 +120,12 @@ impl Desktop {
     }
     pub fn commit(&mut self, next: Value) -> Result<(), String> {
         let result = self.store.save(&next);
-        self.apply_commit(next, result)
+        self.check_save(result)?;
+        self.projects = next;
+        self.notify();
+        Ok(())
     }
-    fn apply_commit(&mut self, next: Value, result: Result<(), String>) -> Result<(), String> {
+    fn check_save(&mut self, result: Result<(), String>) -> Result<(), String> {
         if let Err(e) = result {
             for run in self.runs.values() {
                 run.store(true, Ordering::Release)
@@ -113,8 +137,6 @@ impl Desktop {
             return Err(e);
         }
         self.failure = None;
-        self.projects = next;
-        self.notify();
         Ok(())
     }
     pub fn project(&self, key: &str) -> Result<&Value, String> {
@@ -239,30 +261,51 @@ impl Run {
         if self.stopped() {
             return Err("Stopped".into());
         }
-        let mut projects = d.projects.clone();
-        let p = projects
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|p| p["id"] == self.project)
+        let index = list(&d.projects)
+            .iter()
+            .position(|p| p["id"] == self.project)
             .ok_or("Project removed.")?;
-        let task = &mut p["tasks"][0];
-        if task["id"] != self.task
-            || task["turns"]
-                .as_array()
-                .and_then(|v| v.last())
-                .is_none_or(|t| t["id"] != self.turn || t["status"] != "working")
-        {
+        let task = &d.projects[index]["tasks"][0];
+        let turn = list(&task["turns"]).last().ok_or("Turn expired.")?;
+        if task["id"] != self.task || turn["id"] != self.turn || turn["status"] != "working" {
             return Err("Turn expired.".into());
         }
-        edit(task, &d)?;
+        // Editors only need the head and (for durable changes) task metadata.
+        let mut active = json!({"turns":[turn]});
         if durable {
-            let result = d.store.save_active_turn(&self.project, task);
-            d.apply_commit(projects, result)?
-        } else {
-            d.projects = projects;
-            d.notify()
+            for (key, value) in task.as_object().unwrap() {
+                if key != "turns" {
+                    active[key] = value.clone();
+                }
+            }
         }
+        edit(&mut active, &d)?;
+        let [head] = list(&active["turns"]) else {
+            return Err("Turn expired.".into());
+        };
+        if head["id"] != self.turn || head["status"] != "working" {
+            return Err("Turn expired.".into());
+        }
+        if !durable {
+            *last(&mut d.projects[index]["tasks"][0]) = last(&mut active).take();
+            d.notify_stream();
+            return Ok(());
+        }
+        if active["id"] != self.task {
+            return Err("Turn expired.".into());
+        }
+        // Storage checks the original position but reads only the last turn.
+        // Leave the actual history untouched until the transaction succeeds.
+        let mut turns = vec![Value::Null; list(&task["turns"]).len() - 1];
+        turns.push(last(&mut active).take());
+        active["turns"] = Value::Array(turns);
+        let result = d.store.save_active_turn(&self.project, &active);
+        d.check_save(result)?;
+        let original = &mut d.projects[index]["tasks"][0];
+        *last(original) = last(&mut active).take();
+        active["turns"] = original["turns"].take();
+        *original = active;
+        d.notify();
         Ok(())
     }
     pub fn ask(&self, req: Value) -> Value {

@@ -3,13 +3,13 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": "^22.18.0 || >=24"
   },
   "scripts": {
-    "start": "electron .",
-    "test": "node --test",
-    "build": "node package.mjs",
-    "test:ui": "electron ui-smoke.cjs",
+    "start": "tauri dev --no-watch",
+    "test": "npm run prepare:desktop && cargo build --locked -p ion-lite --target-dir target && cargo test --workspace --locked",
+    "build": "tauri build",
+    "test:ui": "npm run prepare:desktop && node tools/visual-oracle.mjs --smoke",
     "typecheck": "tsc -p ui --noEmit",
     "prepare:desktop": "tsc -p ui && node tools/prepare-desktop.mjs",
     "tauri": "tauri",
@@ -26,19 +26,16 @@
   },
   "devDependencies": {
     "@agentclientprotocol/codex-acp": "2.16.1",
-    "@electron/packager": "^20.3.1",
     "@eslint/js": "10.0.1",
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/cli": "2.13.1",
     "@typescript-eslint/parser": "8.76.0",
-    "electron": "^45.8.2",
     "eslint": "10.17.0",
     "globals": "17.15.0",
     "typescript": "6.0.3"
   },
-  "version": "0.1.0",
-  "productName": "Ion",
-  "main": "desktop.mjs",
+  "version": "0.2.0-alpha.2",
+  "productName": "Ion Lite",
   "optionalDependencies": {
     "node-bin-darwin-arm64": "24.24.0",
     "node-darwin-x64": "24.24.0",

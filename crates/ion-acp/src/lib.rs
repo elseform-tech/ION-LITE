@@ -184,6 +184,8 @@ impl<'a> Agent<'a> {
         }
         self.send(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))?;
         let prompting = method == "session/prompt";
+        let mut message_id = None::<String>;
+        let mut total_bytes = 0;
         let deadline =
             Instant::now() + Duration::from_secs(if prompting { self.prompt_timeout } else { 60 });
         loop {
@@ -213,7 +215,9 @@ impl<'a> Agent<'a> {
                         continue;
                     }
                     let mut result = json!({"outcome":{"outcome":"cancelled"}});
-                    if active && self.approvals {
+                    // A read-only coordinator can still request an assignment-local
+                    // MCP call. The host checks its binding and pending call ID.
+                    if active && (self.approvals || p["_meta"]["is_mcp_tool_approval"] == true) {
                         let answer = (self.callback)(event);
                         let selected = &answer["outcome"]["optionId"];
                         if !self.cancelled.load(Ordering::Acquire)
@@ -247,8 +251,23 @@ impl<'a> Agent<'a> {
                         let chunk = u["content"]["text"]
                             .as_str()
                             .ok_or("Malformed text chunk")?;
-                        if self.text.len() + chunk.len() > LIMIT {
+                        total_bytes += chunk.len();
+                        if total_bytes > LIMIT {
                             return Err("ACP answer too large".into());
+                        }
+                        // Codex streams progress and the answer as separate messages.
+                        // Preserve the text limit across boundaries and expose progress
+                        // to the host without prefixing it to the final result.
+                        if let Some(id) = u["messageId"].as_str().filter(|s| !s.is_empty()) {
+                            if message_id.as_deref().is_some_and(|prev| prev != id) {
+                                (self.callback)(
+                                    json!({"method":"ion/message_complete","params":{"text":self.text}}),
+                                );
+                                self.text.clear();
+                            }
+                            if message_id.as_deref() != Some(id) {
+                                message_id = Some(id.to_owned());
+                            }
                         }
                         self.text.push_str(chunk);
                     }
@@ -372,6 +391,9 @@ pub fn run(
     let info = agent.initialize()?;
     let caps = &info["agentCapabilities"];
     let mut params = json!({"cwd":config["cwd"],"mcpServers":servers});
+    if config["codexPath"].is_string() && !servers.as_array().unwrap().is_empty() {
+        params["_meta"] = json!({"mcpStartupAwaitTimeoutMs":10000});
+    }
     let loading = !config["sessionId"].is_null();
     let bind = config["bindAccount"] == true;
     let scope = if bind && caps["auth"]["status"].is_object() {
