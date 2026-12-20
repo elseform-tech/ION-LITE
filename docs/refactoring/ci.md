@@ -88,6 +88,15 @@ flowchart TD
 
 ## Code health and size
 
+The **Code health and static analysis** job runs on every Desktop workflow. Strict TypeScript, unused declarations, ESLint warnings and violations of the core dependency boundary fail the job. The boundary check includes transitive dependencies across targets and features. Both native jobs also enforce rustfmt and Clippy. The Electron smoke test applies a [timing adjustment](../../tests/electron-scroll.patch) to the extracted test script so disclosure scrolling finishes before the test sets the reading position. The original application and two-pixel tolerance remain unchanged.
+
+The job summary shows physical LOC by area, additions and removals against the previous push or PR base, and the ten highest cyclomatic scores overall and in changed files. Each row includes the function span and cognitive complexity. These are review signals without a size threshold. Complexity covers Rust, JS, MJS, TypeScript and Python. LOC also includes CommonJS, CSS, HTML, Objective-C and SQL. Inline tests count toward their containing file. To reproduce locally from a clean checkout, run these commands after installing the locked project dependencies.
+
+```sh
+cargo install rust-code-analysis-cli --version 0.0.25 --locked --debug
+BASE_SHA=$(git rev-parse HEAD^) npm run health
+```
+
 Track physical source lines including blank lines and comments by module. Exclude dependencies, generated builds, binary assets, documentation and lockfiles. The [versioned source count](electron-0.1.0.md#measured-source-size) defines the migration reference.
 
 Report Rust, UI, tests, fixtures and legacy code separately during the transition. Compare the same file classes between revisions. Flag growth in frequently changed, complex functions, duplicated permission rules, dead paths, public API churn, flaky tests and slow jobs. Ask for a reason and a focused regression test when a change expands a hotspot. Avoid arbitrary file-length gates and compare package size separately from source size.

@@ -1,4 +1,3 @@
-/* global document, window, Event, KeyboardEvent, Response, setTimeout */
 // One offline WebView pass over a migrated profile. All history comes from the host.
 async state => {
   const q = selector => document.querySelector(selector)

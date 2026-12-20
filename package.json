@@ -16,7 +16,8 @@
     "tauri": "tauri",
     "start:desktop": "tauri dev --no-watch",
     "build:desktop": "tauri build",
-    "lint": "eslint public ui/shared tests tools/*.mjs tools/*.cjs && node tools/health.mjs"
+    "lint": "eslint --max-warnings 0 eslint.config.js public ui/shared tests tools && node tools/health.mjs",
+    "health": "node tools/health.mjs --metrics"
   },
   "dependencies": {
     "@highlightjs/cdn-assets": "^11.13.0",

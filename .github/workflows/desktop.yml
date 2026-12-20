@@ -16,6 +16,33 @@ permissions:
   contents: read
 
 jobs:
+  health:
+    name: Code health and static analysis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+      - name: Static checks and core dependency boundaries
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm run lint
+      - name: Source size and function complexity
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          cargo install rust-code-analysis-cli --version 0.0.25 --locked --debug
+          npm run health
+
   desktop:
     strategy:
       fail-fast: false
@@ -59,7 +86,6 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
           cargo fetch --locked
           npm ci
-      - run: npm run lint
       - name: Electron baseline
         working-directory: ${{ runner.temp }}/electron
         run: |

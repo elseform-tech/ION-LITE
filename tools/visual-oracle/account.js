@@ -1,4 +1,3 @@
-/* global document, performance, setTimeout */
 // The first launch submits twice. Cold launches exercise draft isolation without sending.
 async state => {
   const q = selector => document.querySelector(selector)
