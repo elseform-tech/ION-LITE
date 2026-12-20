@@ -65,7 +65,7 @@ export function verify(result,turn,jobs) {
       result.jobs.some(row=>row.id===j.id && row.correct && row.report===j.text.trim().replace(/^`(.*)`$/,'$1'))))
   result.overlapMs=Math.min(...jobs.map(j=>j.endedAt))-Math.max(...jobs.map(j=>j.startedAt))
   if (!valid) console.error({status:turn.status,groups:teams?.length,persisted:jobs.map(j=>({matched:teams?.some(team=>team.id===j.department?.id),row:result.jobs.some(row=>row.id===j.id),size:j.text?.length}))})
-  if (!valid || !result.members.every(m=>m.model===result.model && m.effort===result.effort) || !result.correct || result.hidden || !result.overlapObserved || !(result.overlapMs>0)) {
+  if (!valid || !result.members.every(m=>m.model===result.model && m.effort===result.effort) || !result.correct || result.hidden || result.timerSamples || !result.overlapObserved || !(result.overlapMs>0)) {
     console.error('ION_ATTEMPT '+JSON.stringify({...result,answer:undefined,jobs:undefined}))
     throw Error('Check department results, visibility and concurrency')
   }

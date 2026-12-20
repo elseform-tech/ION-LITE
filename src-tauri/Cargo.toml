@@ -5,6 +5,7 @@ edition = "2024"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+cc = "1"
 
 [dependencies]
 tauri = { version = "2", features = [] }
@@ -24,4 +25,6 @@ rustix = { version = "1", features = ["fs"] }
 
 [features]
 slim = []
+recovery-package = ["ion-storage/recovery-package"]
+v3-package = ["ion-storage/recovery-package"]
 custom-protocol = ["tauri/custom-protocol"]

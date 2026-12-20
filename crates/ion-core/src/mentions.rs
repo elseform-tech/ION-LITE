@@ -79,6 +79,32 @@ pub(super) fn resolve(
             ));
         }
     }
+    // Expand only explicitly checked picker groups, never bare @mentions.
+    for pick in selected {
+        let Some(ids) = pick.get("memberIds") else {
+            continue;
+        };
+        let invalid = "Invalid Include everyone selection. Select the department again.";
+        let ids = ids.as_array().ok_or(invalid)?;
+        if !groups.iter().any(|g| g["id"] == pick["id"]) || ids.is_empty() {
+            return Err(invalid.into());
+        }
+        let members: Vec<_> = bots
+            .iter()
+            .filter(|b| b["departmentId"] == pick["id"])
+            .collect();
+        if members.len() != ids.len() || !members.iter().all(|b| ids.contains(&b["id"])) {
+            return Err(format!(
+                "@{} membership changed. Select Include everyone again.",
+                pick["name"].as_str().unwrap_or_default()
+            ));
+        }
+        for member in members {
+            if !found.contains(&member) {
+                found.push(member);
+            }
+        }
+    }
     let mut mentions = Vec::new();
     let mut departments = Vec::new();
     let available = |b: &Value| roster::compatible(&roster::pins(b, groups), models);

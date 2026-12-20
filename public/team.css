@@ -1,0 +1,166 @@
+#people #team { flex:1; padding-block:4px 12px; overscroll-behavior:contain }
+#people #team h2 {
+  margin:0 6px 6px;
+  padding:15px 0 0;
+  color:var(--ink);
+  font-size:15px;
+  font-weight:650;
+  letter-spacing:normal;
+  text-transform:none;
+}
+#people #team h2:not(:first-child) { margin-top:17px; border-top:1px solid var(--line); padding-top:18px }
+#people .bot, #people [data-group] { font-size:14px; font-weight:600; min-height:50px; gap:13px; padding:6px }
+#people .face { width:35px; height:35px }
+#people .team-person { display:grid; min-width:0; gap:2px }
+#people .team-person small {
+  color:var(--secondary);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  font-weight:400;
+  font-size:13px;
+  margin:0;
+}
+#people .team-status { flex:none; margin-left:auto; width:17px; height:17px; color:var(--secondary) }
+#people [data-status=Working] { color:var(--blue); width:26px; height:26px }
+#people [data-kind=qa] [data-status=Working] { color:light-dark(#10834c,#59d99b) }
+#people [data-status=Waiting] { color:light-dark(#965400,#ffbd69) }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-static]) #people [data-status=Working] { animation:team-progress 1s linear var(--arc-delay,0s) infinite }
+}
+#people .department { background:transparent; margin-block:4px }
+#people .department .bot { padding-left:41px }
+#people .team-task {
+  display:flex; gap:6px; align-items:center; justify-content:space-between;
+  margin:0 0 7px 46px; width:calc(100% - 46px); padding:5px 8px;
+  font-size:13px; line-height:1.4; color:var(--secondary); text-align:left;
+  background:var(--surface); border-radius:9px;
+}
+#people .department .team-task { margin-left:81px; width:calc(100% - 81px) }
+#people .team-task:is(:hover,:focus-visible) { color:var(--ink); background:var(--line) }
+#people .team-task span {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+  overflow:hidden; overflow-wrap:anywhere; white-space:normal; text-wrap:balance;
+}
+#people .team-task .icon { flex:none; width:13px; height:13px; transform:rotate(-90deg) }
+#people .department > div + div { position:relative }
+#people .department > div + div::before {
+  content:""; position:absolute; left:27px; top:2px; bottom:12px; width:1px; background:var(--line); pointer-events:none;
+}
+#people [data-group] { gap:8px; justify-content:flex-start }
+#people [data-group] > .icon { margin-left:auto; width:13px; color:var(--secondary) }
+#people [aria-expanded=false] > .icon { transform:rotate(-90deg) }
+/* Each face in the orbit represents a real member. */
+.cluster {
+  position:relative; display:grid; place-items:center; flex:none;
+  width:44px; height:38px; margin-right:4px; color:var(--muted);
+}
+.cluster::before, .cluster::after { content:""; position:absolute; border-radius:50% }
+.cluster::before {
+  width:44px; height:25px; transform:rotate(-23deg);
+  border:1px solid color-mix(in srgb,var(--ion-ring) 52%,var(--line));
+}
+.cluster::after { width:4px; height:4px; left:0; top:25px; background:var(--ion-ring); box-shadow:40px -16px var(--ion-ring) }
+.cluster > svg { grid-area:1/1; position:relative; width:25px; height:25px }
+.cluster .ion-bot:not(:only-child) { width:21px; height:21px; translate:-9px -2px }
+.cluster .ion-bot:nth-child(2) { translate:9px 2px; --delay:-2.7s }
+.cluster:has(> :nth-child(3)) .ion-bot { width:19px; height:19px; translate:-10px -6px }
+.cluster:has(> :nth-child(3)) .ion-bot:nth-child(2) { translate:8px -9px }
+.cluster:has(> :nth-child(3)) .ion-bot:nth-child(3) { translate:2px 8px; --delay:-1.5s }
+#people #add-team { flex:none; margin:0; padding:8px 0 0 }
+#people #add-team button { font-size:13px; gap:7px; color:var(--secondary) }
+
+.inspector {
+  display:flex; flex-direction:column; flex:none; min-width:0;
+  width:clamp(336px,32vw,378px); margin:15px 15px 15px 0;
+  border:1px solid light-dark(#dedee2,#41434b); border-radius:18px;
+  background:light-dark(#fff,#202127); box-shadow:0 8px 26px #0001;
+}
+.inspector > header {
+  display:flex; align-items:center; flex-wrap:wrap; flex:none;
+  margin:14px 20px 0; padding-bottom:13px; border-bottom:1px solid var(--field-line);
+}
+.inspector h2 { font-size:21px; font-weight:640; letter-spacing:-.02em; margin:0 auto 0 0 }
+.inspector header span { width:100%; color:var(--secondary); margin-top:3px }
+.inspector header button { width:32px; height:36px; padding:0 }
+.inspector header button:last-of-type { margin-right:-8px }
+.inspector header .icon { width:20px; height:20px }
+#people #team { margin-inline:12px; padding-inline:6px }
+#people #add-team { margin:0 18px 14px }
+#panel-shade { position:fixed; inset:0; z-index:4; background:light-dark(#15192220,#0004) }
+.inspector.expanded {
+  position:fixed; inset:0; margin:auto; z-index:5;
+  width:min(660px,94vw); height:min(860px,94vh); box-shadow:0 18px 65px #0003;
+}
+@media (max-width:1090px) {
+  .inspector { position:fixed; inset:0 0 0 auto; z-index:5; width:min(378px,calc(100vw - 28px)) }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-static]) .inspector { animation:reveal-panel .18s cubic-bezier(.16,1,.3,1) }
+}
+@keyframes reveal-panel { from { opacity:0; transform:translateX(10px) } }
+
+body:has(#people:not([hidden])) #live-team { display:none }
+#people .department .team-person { row-gap:3px }
+#people .team-person small { text-align:left }
+#people .department [data-group] { font-size:15px }
+#people .department .member-count { font-size:11px; font-weight:500; color:var(--secondary) }
+#people .department-name { display:grid; min-width:0; gap:3px }
+#people .department-progress, #people .team-unknown, #people [data-memory-department] {
+  font-size:12px; font-weight:450; line-height:1.4; color:var(--secondary)
+}
+#people .department-progress { white-space:normal; overflow-wrap:anywhere }
+#people .team-unknown { margin:8px 6px 0 }
+#people [data-memory-department] { padding-inline:5px; flex:none }
+#people [data-memory-department]:is(:hover,:focus-visible) { color:var(--ink) }
+#people .department:has([data-memory-department]) .member-count { display:none }
+
+dialog:has(#department-memory) {
+  width:min(770px,95vw); max-height:94dvh; padding:0; background:var(--background); border:1px solid var(--line)
+}
+dialog:has(#department-memory)::backdrop { backdrop-filter:blur(5px); background:light-dark(#17182c42,#060813a1) }
+dialog:has(#department-memory) > header { margin:0; padding:13px 15px 13px 18px; border-bottom:1px solid var(--line) }
+#department-memory { display:grid; grid-template-columns:190px minmax(0,1fr); height:min(490px,80dvh); font-size:14px; overflow-wrap:anywhere }
+#department-memory nav { display:block; margin:0; padding:12px 10px; background:var(--subtle); border-right:1px solid var(--line); overflow:auto }
+#department-memory nav small { display:block; margin:10px 11px 6px; font-weight:550; font-size:12px }
+#department-memory nav button { width:100%; min-height:38px; gap:10px; justify-content:start; text-align:left; padding:8px 11px; margin-bottom:3px }
+#department-memory nav span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#department-memory button { font-size:13px }
+#department-memory button[aria-pressed=true] { color:var(--ink); background:light-dark(#fff,#363944); box-shadow:0 1px 5px #0001 }
+#department-memory button[aria-pressed=true] .icon { color:var(--link) }
+#department-memory > section { overflow:auto; padding:24px 28px }
+#department-memory h3 { margin:0 0 4px; font-size:19px; font-weight:620; letter-spacing:-.03em }
+#department-memory :is(p,small,[role=status]) { font-size:13px; line-height:1.45; color:var(--secondary) }
+#department-memory p { margin:8px 0 14px }
+#department-memory [role=status]:not(:empty) { color:var(--link); margin-bottom:10px }
+#department-memory fieldset { margin:18px 0 14px; padding:0; border:1px solid var(--line); border-radius:14px; overflow:hidden; background:var(--surface); min-width:0 }
+#department-memory fieldset label { display:flex; align-items:center; gap:12px; margin:0; padding:15px; font-size:14px; color:var(--ink); cursor:pointer }
+#department-memory fieldset label + label { border-top:1px solid var(--line) }
+#department-memory fieldset:enabled label:hover { background:var(--hover) }
+#department-memory fieldset label:has(:checked) { background:color-mix(in srgb,var(--blue) 9%,transparent); font-weight:550 }
+#department-memory input:is([type=checkbox],[type=radio]) { margin:0; accent-color:var(--blue) }
+#department-memory [data-sharing] p { margin:6px 0 }
+#department-memory [data-memory-save] { min-width:76px }
+#memory-form footer label { margin:0 auto 0 0 }
+.memory-row { display:flex; justify-content:space-between; align-items:center; gap:8px }
+.memory-row button { flex:none }
+.memory-filter { position:sticky; top:-24px; z-index:1; background:var(--background); margin:10px 0 0; padding-block:10px }
+#department-memory [data-results] button { scroll-margin-block:72px 10px }
+.memory-filter > div { position:relative; flex:1; min-width:0 }
+.memory-filter .icon { position:absolute; left:10px; top:10px; color:var(--secondary) }
+#department-memory .memory-filter input { padding-left:36px; font-size:13px }
+.memory-filter button { border:1px solid var(--line); min-height:37px; padding-inline:14px }
+#department-memory article { border-bottom:1px solid var(--line); padding:14px 0 10px; line-height:1.5 }
+#department-memory article .memory-row { margin-top:5px; flex-wrap:wrap; gap:2px; color:var(--secondary) }
+#department-memory article small { font-size:12px }
+#department-memory [data-confirm-forget] { color:var(--ink); background:var(--subtle) }
+#department-memory button:disabled { opacity:.5 }
+#memory-size { display:block; margin-top:5px }
+#department-memory .memory-empty { padding:48px 0; text-align:center; background:var(--subtle); border-radius:12px; margin-top:20px }
+@media(max-width:680px) {
+  #department-memory { grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr) }
+  #department-memory nav { display:flex; padding:6px; border:0 }
+  #department-memory nav small { display:none }
+  #department-memory nav button { width:auto; flex:none; max-width:80vw; margin:0 }
+  #department-memory > section { padding:16px }
+  .memory-filter { top:-16px }
+}

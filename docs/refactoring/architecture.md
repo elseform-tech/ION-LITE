@@ -1,8 +1,12 @@
 # System architecture and repository map
 
-[Plan](index.md) · [Runtime contract](runtime.md) · [UI and design system](ui-ux.md) · [Migration](migration.md)
+[Plan](index.md) · [SQLite v3 data model](data-model.md) · [Runtime contract](runtime.md) · [UI and design system](ui-ux.md) · [Migration](migration.md)
 
-The proposed desktop has one local owner for a profile. A project is a canonical folder with chats, a Chief, a roster and team settings. A chat contains turns. A turn can create multiple assignments. A runtime session is a replaceable execution reference. Losing one must leave the local transcript readable.
+**SQLite v3 is the accepted design.** The default desktop uses v2. The [debug sandbox](../desktop-development.md#run-a-fresh-v3-desktop) writes a separate fresh v3 database. The [migrated desktop rehearsal](../desktop-development.md#rehearse-a-migrated-v3-desktop) can instead load an explicitly selected frozen copy. The separate [V3 Lab package](../desktop-development.md#v3-lab-package) runs the migrated desktop with bundled Codex. These modes use the same Rust writer and UI. Keep v2 authoritative until a separate v3 copy passes verification and activation. A project is a canonical folder with chats, a Chief, a roster and team settings. A chat contains turns. A turn can create multiple assignments. A runtime session is a replaceable execution reference. Losing one must leave the local transcript readable.
+
+### Phase 4 read path
+
+The [desktop history commands](../../src-tauri/src/history.rs) use a project and task scope under the existing Rust owner. Startup returns sidebar summaries. Opening a chat or expanding its history queries a specific page. A send loads only the latest tail needed by the scheduler. Separate roster and chat edits preserve unloaded records. The webview rejects late results for other selections. A stream update still uses the active turn path. [Migration checks](migration.md#debug-cutover-boundary) run outside this read path.
 
 ## Process boundaries
 
@@ -13,11 +17,11 @@ flowchart TB
     UI["Main webview"] <-->|"Scoped IPC"| Host
     subgraph Desktop["Rust desktop process"]
         Host["Tauri commands"] --> Core["ion-core"]
-        Core <--> Store["ion-storage"]
-        Core <--> ACP["ion-acp"]
-        MCP["ion-mcp"] --> Core
+        Host <--> Store["ion-storage · single writer"]
+        Host <--> ACP["ion-acp"]
+        MCP["ion-mcp"] --> Host
     end
-    Store <--> DB[("Local SQLite")]
+    Store <--> DB[("Local SQLite · one active profile")]
     ACP <-->|"stdio"| Adapter["Agent process"]
     Adapter -->|"Built-in tools"| MCP
     Adapter -->|"Native actions"| Work["Permitted workspace"]
@@ -34,10 +38,22 @@ A worker can ask Ion for help while its parent awaits a dispatch result. Continu
 | Ion core | Identity, routing constraints, admission, dependencies, limits, grants, cancellation, review and recovery | Trusting role prose, model claims, mutable labels or retry IDs as authority |
 | ACP client | Agent process, negotiated capabilities, authentication state, prompt and event translation | Inventing unsupported settings, transparently resuming a different account |
 | MCP server | Tool schemas and scoped calls to the core | Accepting caller-supplied identity or leaking the entire roster to a restricted role |
-| Storage | Transactions, queries, migrations, operations and import/export | Holding a transaction across a model, human decision, tool or filesystem wait |
+| Storage | The writer lock, transactions, constrained records, projections, migration and restore | Holding a transaction across a model, human decision, tool or filesystem wait |
 | Runtime | Model requests, native sessions, token use and execution under its actual sandbox | Deciding whether an Ion assignment counts as verified |
 
 Use [Tauri capabilities](https://v2.tauri.app/security/capabilities/) and explicit restrictions on app commands. Scope access to the trusted main view and validate again in Rust. Give rendered previews no invoke rights. Use [channels](https://v2.tauri.app/develop/calling-frontend/) for ordered updates with project, task, turn, assignment and sequence IDs. The UI can request a snapshot after a gap or reconnect. Ignore late events from superseded sessions.
+
+## Source map
+
+The [Cargo workspace](../../Cargo.toml) keeps SQLite and provider protocols outside the core. These are the integration points for v3. The host passes validated decisions between crates.
+
+| Boundary | Source | Responsibility |
+|---|---|---|
+| Desktop | [Commands](../../src-tauri/src/main.rs), [state](../../src-tauri/src/state.rs) | Authenticate the view, own live grants and publish committed revisions. |
+| Policy | [Admission](../../crates/ion-core/src/lib.rs), [roster](../../crates/ion-core/src/roster.rs), [scheduler](../../crates/ion-core/src/scheduler.rs) | Validate project scope, participants, quotas, dependencies and independent review. |
+| Execution | [Turns](../../src-tauri/src/turns.rs), [team tools](../../src-tauri/src/team.rs), [dispatch](../../src-tauri/src/dispatch.rs) | Bind the acting principal, coordinate workers and reconcile outcomes. |
+| Protocols | [ACP](../../crates/ion-acp/src/lib.rs), [MCP](../../crates/ion-mcp/src/lib.rs) | Exchange scoped requests and events. Neither adapter writes history. |
+| Storage | [Rust writer](../../crates/ion-storage/src/lib.rs), [migrations](../../crates/ion-storage/migrations) | Own schema checks, admission receipts, checkpoints and paged reads. |
 
 ## Proposed tree
 
@@ -56,7 +72,7 @@ ION-Lite/
     tauri.conf.json
   crates/
     ion-core/src/           project, team, turn, scheduler, policy, review, workspace
-    ion-storage/            src/ and migrations/ for SQLite and legacy import
+    ion-storage/            v3 schema, profile writer, projections and migration
     ion-acp/src/            process, framing, sessions, events, provider quirks
     ion-mcp/src/            tool schemas, assignment scope, transport bindings
   ui/
@@ -76,7 +92,7 @@ ION-Lite/
     benchmarks/             repeatable workloads and measurement instructions
   tools/                    existing fixture generators and release checks
   docs/refactoring/         decision record and acceptance guides
-  .github/workflows/        CI if GitHub Actions is selected
+  .github/workflows/        desktop CI and release checks
 ```
 
 Keep Rust unit tests beside their modules and UI tests beside their features. Wire shared test directories to named test targets or runners. Cargo does not discover arbitrary nested test folders automatically. Keep Tauri, SQL and provider JSON out of core decisions. Pass typed requests, replies and facts between modules. Start with one ACP adapter configuration for Codex and one scripted peer. Add provider-specific code only for observed differences.
@@ -98,6 +114,33 @@ flowchart TD
 ```
 
 Arrows in this diagram mean compile-time dependency or an explicit IPC boundary. Runtime calls can go in either direction. A change to a provider field should affect the adapter and its fixtures. A change to review independence belongs in the core and its tests.
+
+## Storage ownership
+
+[Department memory](department-memory.md) is a V3 Lab extension. The [host](../../src-tauri/src/memory.rs) owns account checks, marker observations and worker context. The [writer](../../crates/ion-storage/src/v3/memory.rs) upgrades the lab database only on explicit project opt-in. The standard desktop remains on v2. Opening Team or viewing Memory alone leaves v3 intact.
+
+After a verified cutover, a [legacy export](migration.md#post-write-rehearsal-scope) is eligible only when every required field survives conversion. A [recovery preview](migration.md#debug-snapshot-recovery) follows a separate path. It reads a verified snapshot into memory, applies deletion history, disables session reuse and exposes read-only queries. It has no scheduler or runtime connection.
+
+One Rust writer holds the canonical profile lock for its lifetime. Use a local rollback journal in DELETE mode, FULL synchronization, bounded lock waits and verified foreign keys on every connection. The [data model](data-model.md) defines 13 base tables. The dashed links show the three optional v4 tables.
+
+```mermaid
+flowchart TD
+    Writer["ion-storage · one writer"] --> Profile["profile"]
+    Profile --> Team["projects · departments · members"]
+    Team --> History["tasks · sessions · turns"]
+    History --> Send["submissions"]
+    History --> Work["operations · jobs · job_dependencies"]
+    History --> Record["turn_events · evidence"]
+    Work --> Record
+    Team -.-> Policy["v4 · memory_settings"]
+    Policy --> Notes["department_memory"]
+    Work -.-> Notes
+    Team -.-> Suppress["v4 · forgotten_facts"]
+```
+
+SQLite enforces ownership, uniqueness and same-turn references. Rust validates live authority, workspace overlap and dependency order under the write reservation. Keep versioned, allowlisted JSON for snapshots and variable payloads. A roster edit cannot rewrite a historical assignment. Store ordered milestones and bounded message segments in `turn_events`. Keep grants and drafts in memory.
+
+Read project and sidebar summaries separately. Fetch the latest ten turns, page backward by sequence and load long reports and evidence on expansion. Track profile revision separately from view sequence and draft revision. A missed update triggers a view refresh.
 
 ## Team and lifetime rules
 
@@ -124,9 +167,21 @@ Before any public release, document data locations, retention, export and deleti
 
 ## Writes and recovery
 
-**Admission → running → waiting or executing → reviewing → terminal.** Waiting for a person or a child is resumable only within a live, authorized run. A terminal outcome may be complete, incomplete, failed or stopped. Record the reason independently from the review verdict. A stale event cannot reopen a terminal job.
+Use short transactions. Each domain commit advances the profile revision once and sets the first-write marker if needed. Publish only after commit. Release the transaction before waiting on people, processes or filesystem changes.
 
-Use a dedicated SQLite writer with short [transactions](https://sqlite.org/lang_transaction.html). Commit the request, assignment and operation identity before executing effects. Checkpoint durable session references, decisions, reports and terminal transitions. Batch transient progress with a bounded delay. On commit failure pause admission and show unsaved state. Read the sidebar separately from turn bodies, load the latest ten turns first and page older history by stable order. Index by project and task order, turn sequence and operation identity. Use foreign keys and enforce uniqueness in storage. Confirm behavior on every connection. See [migration and restore](migration.md).
+| Boundary | Atomic write |
+|---|---|
+| Send | Check the admission epoch and project-scoped client ID before creating a task. Commit the request digest, submission, task changes and admitted turn together. |
+| Dispatch | Authenticate the principal. Commit the turn-scoped operation, argument digest, capacity reservations, jobs and dependency edges together. |
+| Before action | Persist the running checkpoint and recovery reference before an effect. Commit the decision event before releasing a one-time approval. |
+| Tool completion | Commit job changes, evidence, operation outcome and a sanitized reply or immutable result references before acknowledgement. |
+| Turn completion | Commit final message segments, task activity, required participant and review reconciliation, outcome and reason. |
+
+A retry with changed intent fails. An authorized identical retry joins live work or receives the committed result. An uncertain effect stays unknown until inspection. A deliberate recovery gets a new identity linked to its predecessor within the same task.
+
+Turn phases are `admitted`, `running`, `waiting`, `reviewing` and `terminal`. Only terminal turns have an outcome of `done`, `partial`, `failed` or `stopped`. Keep review verdicts separate. Missing required evidence, outstanding help, unresolved effects or a necessary denial prevent success.
+
+On commit failure withhold permission, pause admission, revoke affected grants, signal cancellation and show unsaved state. Before reuse, reconcile interrupted work and quarantine surviving processes. Never replay a prompt automatically. See [migration and restore](migration.md).
 
 For parallel edits, enforce the [private edit rules](authority.md#integrate-private-edits-and-recover-from-failure). Use private copies from the same baseline for two to six independent authors in approval mode. Require disjoint declared paths, fresh restricted sessions, no links or hidden secrets, at most 32 MiB and 1,024 entries. Serialize shared configuration, migrations, unknown paths, dependent edits, Full access or unsafe copies. Serialization cannot grant a missing permission.
 

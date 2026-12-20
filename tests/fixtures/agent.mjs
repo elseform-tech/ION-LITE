@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process'
 import assert from 'node:assert/strict'
-import { appendFileSync, existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, lstatSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -14,6 +14,7 @@ const emit = message => send(process.stdout, message)
 const info = {name:'ion-fixture',version:'1.0.0'}
 let sessionId, server, mode
 const routingProbe = process.env.CODEX_PATH===join(process.cwd(),'fixture-codex')
+const accountProbe = process.argv[3]==='--account'
 const trace = event => appendFileSync('routing.log',event+'\n')
 
 // Only the Rust test creates this private directory and passes its matching nonce.
@@ -86,7 +87,11 @@ async function invoke(name,args) {
     assert.ok(tools.some(t=>t.name===name), 'Missing '+name)
     const request = {name,arguments:args}
     const first = await call(3,'tools/call',request)
-    if (name==='ion_dispatch') assert.deepEqual(await call(4,'tools/call',request),first)
+    if (name==='ion_dispatch') {
+      const retry = call(4,'tools/call',request)
+      if (process.argv[3]==='--exit-after-write') await assert.rejects(retry,/Inspect before retrying/)
+      else assert.deepEqual(await retry,first)
+    }
     return first.content[0].text
   } finally {
     child.stdin.end()
@@ -101,8 +106,14 @@ for await (const line of input) {
       requireWorkspace()
       trace('launch')
     }
-    reply({protocolVersion:1,agentInfo:info,authMethods:[],agentCapabilities:{loadSession:true,sessionCapabilities:{options:{}}}})
+    if (accountProbe) requireWorkspace()
+    reply({protocolVersion:1,agentInfo:info,authMethods:[],agentCapabilities:{loadSession:true,sessionCapabilities:{options:{}},auth:accountProbe?{status:{}}:undefined}})
+  } else if (accountProbe && method==='auth/status') {
+    const account = readFileSync('account','utf8')
+    trace('auth '+account)
+    reply({state:'authenticated',accounts:[{active:true,email:account+'@example.invalid'}]})
   } else if (method==='session/new' || method==='session/load') {
+    if (accountProbe) trace(method)
     sessionId = p.sessionId ?? randomUUID()
     mode = p.configOptions?.find(o=>o.configId==='mode')?.value
     server = p.mcpServers.find(s=>/^ion_[0-9a-f]{32}$/.test(s.name))
@@ -130,10 +141,27 @@ for await (const line of input) {
     ]})
   } else if (method==='session/prompt') {
     const wrapped = p.prompt.map(part=>part.text).join('\n')
+    if (accountProbe) trace('sent '+JSON.stringify(wrapped))
+    if (accountProbe && wrapped.startsWith('ION_ROUTE\n') && wrapped.includes('Router failure probe')) {
+      emit({id,error:{code:-32603,message:'Temporary classifier failure'}})
+      continue
+    }
     const prompt = wrapped.split('\nUser request:\n').at(-1)
     const assignment = wrapped.split('\nAssignment:\n')[1]
     let text = 'Counted archives'
-    if (routingProbe) {
+    if (process.argv[2]?.startsWith('--reviewed-')) {
+      assert.equal(wrapped,'After')
+      assert.equal(mode,'read-only')
+      assert.equal(server,undefined)
+      const toolCall = {toolCallId:'unexpected',title:'Unexpected operation',kind:'execute',status:'pending',rawInput:{command:'true'}}
+      if (process.argv[2]==='--reviewed-permission') {
+        emit({id:'approval',method:'session/request_permission',params:{sessionId,toolCall,
+          options:[{optionId:'yes',kind:'allow_once',name:'Allow once'},{optionId:'no',kind:'reject_once',name:'Deny'}]}})
+        const answer = JSON.parse((await input.next()).value)
+        assert.notEqual(answer.result?.outcome?.optionId,'yes')
+      } else emit({method:'session/update',params:{sessionId,update:{sessionUpdate:'tool_call',...toolCall}}})
+      text = 'Unexpected continuation'
+    } else if (routingProbe) {
       const route = wrapped.startsWith('ION_ROUTE\n')
       trace('prompt '+(route?'router':'chief')+' '+mode)
       const review = prompt.includes('Test pinned review')
@@ -180,6 +208,14 @@ for await (const line of input) {
       requireWorkspace()
       assert.equal(mode,'workspace-write')
       writeFileSync('release.txt',assignment.slice('Write release '.length),{flag:'wx'})
+      if (process.argv[3]==='--exit-after-write') process.exit(72)
+      if (process.argv[3]==='--interrupt-write') {
+        // The disposable host exits before we can report success. EOF releases this worker.
+        writeFileSync('.written','ready',{flag:'wx'})
+        assert.ok((await input.next()).done)
+        unlinkSync('.written')
+        break
+      }
       text = 'Wrote release.txt'
     } else if (prompt==='Measure stream' || prompt==='Measure smoothness') {
       for (let i=0;i<100;i++) {

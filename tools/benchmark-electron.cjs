@@ -56,6 +56,7 @@ echo '{"id":3,"result":${JSON.stringify({data})}}'
 }
 
 // This function runs inside the original Chromium renderer.
+/* global document, MutationObserver */
 function observe() {
   const q = selector => document.querySelector(selector)
   return new Promise(resolve=>{

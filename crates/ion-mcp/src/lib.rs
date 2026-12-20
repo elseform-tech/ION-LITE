@@ -27,6 +27,7 @@ pub struct Binding {
     entry: Value,
     tools: Arc<[Value]>,
     revoked: Arc<AtomicBool>,
+    on_revoke: Option<Box<dyn FnOnce() + Send>>,
     listener: Option<thread::JoinHandle<()>>,
 }
 
@@ -57,6 +58,7 @@ impl Binding {
                 "env":[{"name":SOCKET,"value":socket},{"name":TOKEN,"value":token}]}),
             socket,
             revoked: revoked.clone(),
+            on_revoke: None,
         };
         let listener = UnixListener::bind(&binding.socket).map_err(|e| e.to_string())?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -87,18 +89,26 @@ impl Binding {
         self.entry.clone()
     }
 
+    /// Interrupt a running handler before waiting for its listener to exit.
+    pub fn on_revoke(&mut self, interrupt: impl FnOnce() + Send + 'static) {
+        self.on_revoke = Some(Box::new(interrupt));
+    }
+
     pub fn allows(&self, server: &str, tool: &str) -> bool {
-        self.entry["name"] == server && registered(&self.tools, tool)
+        self.entry["name"] == server && registered(&self.tools, tool).is_some()
     }
 }
 
-fn registered(tools: &[Value], name: &str) -> bool {
-    tools.iter().any(|tool| tool["name"] == name)
+fn registered<'a>(tools: &'a [Value], name: &str) -> Option<&'a Value> {
+    tools.iter().find(|tool| tool["name"] == name)
 }
 
 impl Drop for Binding {
     fn drop(&mut self) {
         self.revoked.store(true, Ordering::Release);
+        if let Some(interrupt) = self.on_revoke.take() {
+            interrupt();
+        }
         let _ = fs::remove_file(&self.socket);
         let _ = fs::remove_dir(self.socket.parent().unwrap());
         if let Some(listener) = self.listener.take() {
@@ -135,6 +145,9 @@ fn serve(
     revoked: &AtomicBool,
     handler: &impl Fn(&str, Value, &AtomicBool) -> Result<Value, String>,
 ) -> io::Result<()> {
+    // macOS inherits O_NONBLOCK from the listener. Bound frame I/O with the
+    // socket timeouts even when the peer has not finished its first write.
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
     let Some(mut envelope) = frame(&mut BufReader::new(&mut *stream))? else {
@@ -176,7 +189,13 @@ fn serve(
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            if !args.is_object() || !registered(tools, name) {
+            let (Some(fields), Some(tool)) = (args.as_object(), registered(tools, name)) else {
+                return send(stream, &error(-32602, "Unknown tool or invalid arguments"));
+            };
+            let schema = &tool["inputSchema"];
+            if schema["additionalProperties"] == false
+                && fields.keys().any(|k| schema["properties"].get(k).is_none())
+            {
                 return send(stream, &error(-32602, "Unknown tool or invalid arguments"));
             }
             if revoked.load(Ordering::Acquire) {
@@ -243,7 +262,8 @@ mod tests {
     fn assignment_bridge() {
         let calls = Arc::new(AtomicUsize::new(0));
         let counter = calls.clone();
-        let tool = json!({"name":"echo","inputSchema":{"type":"object"}});
+        let tool = json!({"name":"echo","inputSchema":{"type":"object",
+            "additionalProperties":false,"properties":{"value":{},"fail":{}}}});
         let binding = Binding::new(
             Path::new("/bin/ion"),
             vec![tool.clone()],
@@ -295,6 +315,7 @@ mod tests {
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"echo","arguments":42}}
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"echo","arguments":{"fail":true}}}
 {"jsonrpc":"2.0","id":"ok","method":"tools/call","params":{"name":"echo","arguments":{"value":7}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"echo","arguments":{"value":7,"operationId":"dispatch-1"}}}
 "#;
         let mut output = vec![];
         bridge(&mut &input[..], &mut output, socket, token).unwrap();
@@ -302,7 +323,7 @@ mod tests {
             .lines()
             .map(|line| serde_json::from_str(&line.unwrap()).unwrap())
             .collect();
-        assert_eq!(replies.len(), 7);
+        assert_eq!(replies.len(), 8);
         assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(replies[1]["result"], json!({}));
         assert_eq!(replies[2]["result"]["tools"], json!([tool]));
@@ -311,12 +332,34 @@ mod tests {
         assert_eq!(replies[5]["result"]["isError"], true);
         assert_eq!(replies[6]["id"], "ok");
         assert_eq!(replies[6]["result"]["content"][0]["text"], r#"{"value":7}"#);
+        assert_eq!(replies[7]["error"]["code"], -32602);
         let call = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\"}}\n";
         assert!(bridge(&mut &call[..], &mut vec![], socket, "wrong").is_err());
         drop(binding);
         assert!(!socket.parent().unwrap().exists());
         assert!(bridge(&mut &call[..], &mut vec![], socket, token).is_err());
         assert_eq!(calls.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn accepted_socket_waits_for_a_split_frame() {
+        let binding = Binding::new(Path::new("/bin/ion"), vec![], |_, _, _| {
+            panic!("Ping cannot invoke tools")
+        })
+        .unwrap();
+        let mut client = UnixStream::connect(&binding.socket).unwrap();
+        client.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
+        let request = json!({"token":binding.entry["env"][1]["value"],
+            "request":{"jsonrpc":"2.0","id":9,"method":"ping"}});
+        let bytes = request.to_string();
+        // Let the nonblocking listener accept before the sender supplies the
+        // first byte, then delay the newline so a partial read must also wait.
+        thread::sleep(Duration::from_millis(100));
+        client.write_all(bytes.as_bytes()).unwrap();
+        thread::sleep(Duration::from_millis(100));
+        client.write_all(b"\n").unwrap();
+        let reply = frame(&mut BufReader::new(client)).unwrap().unwrap();
+        assert_eq!(reply, json!({"jsonrpc":"2.0","id":9,"result":{}}));
     }
 
     #[test]

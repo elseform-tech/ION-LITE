@@ -66,18 +66,24 @@ flowchart TD
   E -->|Yes| G[Prepare session and verify effective settings before prompting]
 ```
 
-### Proposed session continuity
+### Session continuity in SQLite v3
 
-Changing providers keeps the visible Ion history. A new runtime receives only context approved for the handoff. A failed resume leaves the original conversation available for inspection.
+In the [13-table v3 target](data-model.md), Ion owns local history and the provider owns runtime context. The Rust writer keeps the internal `sessions.session_id` separate from the typed provider ID. Only Chief and permanent members can have durable sessions. Keep grants in memory. Store opaque account and endpoint references without credentials or email.
+
+The v3 desktop sandbox reopens local transcripts with empty thread maps. Live bindings remain in process. When a chat has a known account, the desktop requires that same account for new routing sessions and other roles as well as resumes. A failed account check stops the request before the adapter receives a prompt. A [migrated desktop test](../../src-tauri/src/flows.rs) exercises the router with two simulated accounts. Durable resume is blocked until the runtime supplies enough information to verify every scope field.
+
+A failed verification previously reopened with only a failed status. V3 now [stores](../../crates/ion-storage/src/v3/turns.rs#L77) `account_unverified` in `turns.reason_code` and [returns it](../../crates/ion-storage/src/v3/desktop_read.rs#L289) as the same `error` shown live. The [failed reply](ui-ux.md#connection-handoff-and-recovery-states) offers **Start empty** outside restricted recovery. It opens a separate blank chat with approval and sends nothing. It neither identifies the accounts nor transfers history.
+
+Before every resume match the task, role key and digest, provider, live account, effective endpoint, tested adapter version, canonical workspace and access class. Allow one current verified ACP binding per scope and one writer per provider session. Retire a changed binding. A v2 hash cannot prove scope. Keep imported native IDs inactive and link a new ACP row only after proving continuity for the same task and role.
 
 ```mermaid
 flowchart TD
-  A[Open an existing conversation] --> B{Same session namespace and policy permits reuse?}
-  B -->|No| C[Offer a fresh session with explicit handoff]
+  A[Read local history] --> B{Verified current ACP row matches full live scope?}
+  B -->|No| C[Start empty or approve an editable handoff]
   B -->|Yes| D{Load or resume supported?}
   D -->|No| C
-  D -->|Yes| E[Restore full tool list and request continuation]
-  E --> F{Session restored and restrictions verified?}
+  D -->|Yes| E[Acquire exclusive writer and restore full tool list on resume]
+  E --> F{Session restored and effective restrictions verified?}
   F -->|No| G[Stop and show recovery options]
   F -->|Yes| H[Reconcile history and wait for new input]
 ```
@@ -105,9 +111,15 @@ flowchart TD
   C --> F[Set up session and serve filtered discovery]
   D --> F
   F --> G{Live caller and action authorized?}
-  G -->|Yes| H[Run through Rust policy and scheduler]
+  G -->|Yes| H{Operation for turn, principal and logical ID?}
   G -->|No| I[Deny without side effects]
+  H -->|New dispatch| J[Commit operation, jobs and dependencies before launch]
+  H -->|Changed tool or arguments| I
+  H -->|Identical| K[Join live work or return a sanitized receipt]
+  H -->|Uncertain outcome| L[Reconcile before any recovery]
 ```
+
+In v3, authenticate every retry before looking up `operations`. Derive the principal from Chief or the actual caller job. Bind the tool name, version and validated canonical arguments to the request. A transport ID can change. A legacy success flag cannot reproduce a reply. After inspection and fresh authorization, allow one direct successor per attempt through `recovery_of` within the same task.
 
 ### Proposed tool names and access
 
@@ -124,10 +136,10 @@ Eligible verification means `ion_verify_cases` for explicitly registered cases a
 ## Walk through a denied action
 
 1. The user asks Chief to review a rollout. Rust resolves the project and mentions, commits the turn and starts the Chief through ACP.
-2. Chief calls `ion_dispatch`. Ion validates the batch and reserves the assignment. Store a stable logical operation ID scoped to the turn and principal plus an argument fingerprint. A new transport ID on retry must attach to the same operation. If identity cannot be established, require reconciliation before a second launch.
+2. Chief calls `ion_dispatch`. Ion validates the batch and commits the dispatch with its assignments and review capacity in one transaction.
 3. The worker starts with a distinct binding. Its runtime asks to copy a badge outside the workspace. Ion displays the exact command, actor, path and additional permissions. Incoming tool reports remain evidence, never automatic approval.
 4. Deny returns one negative reply. Bind the decision to the live request and revision, reject any changed patch, and discard late replies after cancellation. Verify that the destination is unchanged. The worker can report the gap. A required copy still outstanding leaves the turn incomplete.
-5. The scheduler records results and releases the worker. Chief sees the scoped report. The user can reopen Activity after restart. A lost result after a possible effect becomes an unknown outcome requiring inspection. A recovery gets a new ID linked to the earlier operation.
+5. Record the decision and subsequent execution outcome as linked `turn_events`. Keep the pending request, patch preview and grant out of storage. Chief sees the scoped report. Activity retains the declined action after restart.
 
 ## Capability gates for the first release
 

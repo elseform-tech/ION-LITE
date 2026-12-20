@@ -21,6 +21,10 @@ reply(dict(protocolVersion=1,agentInfo=dict(name="fixture",version="1"),agentCap
 req=read()
 if req["method"]=="auth/status":
     assert req["params"]=={}
+    if case=="resume-warm":
+        reply(dict(state="unknown"))
+        req=read()
+        assert req["method"]=="auth/status"
     reply(json.loads(sys.argv[2]))
     req=read()
 assert req["method"]==("session/resume" if resume else "session/load" if case=="load" else "session/new")
@@ -49,6 +53,11 @@ if case=="cancel":
 send(id="question",method="session/request_permission",params=dict(sessionId="s",options=[dict(optionId="yes",kind="allow_once")]))
 response=read()
 assert response["id"]=="question"
+if case=="late":
+    assert read()["method"]=="session/cancel"
+    with open(sys.argv[2],"x") as marker:
+        marker.write(response["result"]["outcome"]["outcome"])
+    sys.exit(0)
 assert response["result"]["outcome"]["outcome"]==("cancelled" if case=="deny" else "selected")
 chunk("two")
 reply(dict(stopReason="end_turn"))
@@ -99,6 +108,31 @@ fn rejects_invalid_setup_without_retrying_load() {
         assert!(err.contains(expected), "{case}: {err}");
     }
 }
+#[test]
+fn expired_approval_is_cancelled_at_the_peer() {
+    let marker = std::env::temp_dir().join(format!("ion-acp-late-{}", std::process::id()));
+    let mut c = config("late");
+    c["requestTimeoutSeconds"] = json!(1);
+    c["args"].as_array_mut().unwrap().push(json!(marker));
+    let reply = ion_acp::run_when_ready(
+        &c,
+        &AtomicBool::new(false),
+        || Ok(true),
+        &mut |event, deadline| {
+            if event["method"] == "session/request_permission" {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                assert!(remaining <= std::time::Duration::from_secs(1));
+                std::thread::sleep(remaining + std::time::Duration::from_millis(50));
+            }
+            json!({"outcome":{"outcome":"selected","optionId":"yes"}})
+        },
+    );
+    assert_eq!(reply.unwrap_err(), "ACP timeout at session/prompt");
+    let observed = std::fs::read_to_string(&marker).unwrap();
+    std::fs::remove_file(marker).unwrap();
+    assert_eq!(observed, "cancelled");
+}
+
 #[test]
 fn sends_cancel_before_reaping() {
     let marker = std::env::temp_dir().join(format!("ion-acp-cancel-{}", std::process::id()));
@@ -169,7 +203,12 @@ fn bound_sessions_require_the_same_single_active_account() {
     let scope = fresh["accountScope"].clone();
     assert_eq!(scope.as_str().unwrap().len(), 64);
     assert!(!fresh.to_string().contains("example"));
-    for method in ["load", "resume"] {
+    assert_eq!(
+        execute("new", status.clone(), scope.clone()).unwrap(),
+        fresh
+    );
+    assert!(execute("new", status.clone(), json!("other")).is_err());
+    for method in ["load", "resume", "resume-warm"] {
         assert_eq!(
             execute(method, status.clone(), scope.clone()).unwrap(),
             fresh
@@ -188,6 +227,7 @@ fn bound_sessions_require_the_same_single_active_account() {
         json!({"state":"unauthenticated","accounts":[account]}),
         json!({"state":"authenticated","accounts":[{"active":true}]}),
     ] {
+        assert!(execute("new", unknown.clone(), scope.clone()).is_err());
         assert!(execute("new", unknown.clone(), Value::Null)
             .unwrap()
             .get("accountScope")

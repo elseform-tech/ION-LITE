@@ -31,13 +31,131 @@ fn fixture() -> (Profile, Shared, Value) {
     let config = json!({"cwd":cwd,"executable":root.join("tests/fixtures/agent.mjs"),"args":[nonce],
         "helper":root.join("target/debug/ion-lite")});
     let state = Arc::new(Mutex::new(Desktop::open(&home.0, config.clone()).unwrap()));
-    connection::setup(&state, "status", None, root).unwrap();
+    connection::setup(&state, "status", None, || unreachable!()).unwrap();
     let project = state
         .lock()
         .unwrap()
         .command("/api/project", &json!({"cwd":cwd}))
         .unwrap();
     (home, state, project)
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn migrated_chat_checks_account_before_routing_or_resuming() {
+    let (lab, original, project) = fixture();
+    let task = {
+        let mut d = original.lock().unwrap();
+        let task = d
+            .command(
+                "/api/turn",
+                &json!({"project":project,"prompt":"Legacy question","access":"approval"}),
+            )
+            .unwrap();
+        let run = Run::begin(&original, &mut d, text(&project), text(&task)).unwrap();
+        drop(d);
+        run.finish(Ok(json!("Legacy answer")));
+        task
+    };
+    let mut config = original.lock().unwrap().connection.clone();
+    let models = original.lock().unwrap().models.clone();
+    drop(original);
+    config["args"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("--account"));
+    let root = lab.0.canonicalize().unwrap();
+    let source = root.join("closed.sqlite3");
+    fs::copy(root.join("v2/ion.sqlite3"), &source).unwrap();
+    let home = root.join("profile");
+    fs::DirBuilder::new().mode(0o700).create(&home).unwrap();
+    let open = || {
+        let mut d = Desktop::migrated(&home, config.clone(), &source).unwrap();
+        d.models = models.clone();
+        Arc::new(Mutex::new(d))
+    };
+    let account = root.join("work/account");
+    let log = root.join("work/routing.log");
+    let mut ordinal = 0;
+    let mut send = |app: &Shared, task: &Value, prompt: &str| {
+        ordinal += 1;
+        let mut d = app.lock().unwrap();
+        let epoch = d.snapshot(None)["projects"][0]["admissionEpoch"].clone();
+        let access = if d.full.contains(text(task)) {
+            "full"
+        } else {
+            "approval"
+        };
+        let req = json!({"project":project,"task":task,"prompt":prompt,"access":access,
+            "clientOperationId":format!("{}:{}",text(&epoch),id())});
+        let (task, run) = d
+            .send(app, &req)
+            .unwrap_or_else(|_| panic!("Migrated chat send {ordinal} refused"));
+        drop(d);
+        let run = run.unwrap();
+        let answer = turns::execute(&run);
+        run.finish(answer.clone());
+        (task, answer)
+    };
+    fs::write(&account, "alice").unwrap();
+    let app = open();
+    let (_, answer) = send(&app, &task, "Private first question");
+    answer.unwrap();
+    send(&app, &task, "Second question").1.unwrap();
+    send(&app, &task, "Router failure probe").1.unwrap();
+    let trace = fs::read_to_string(&log).unwrap();
+    assert!(trace.contains("session/load") && !trace.contains("Legacy question"));
+    fs::write(&log, "").unwrap();
+    fs::write(&account, "bob").unwrap();
+    app.lock().unwrap().full.insert(text(&task).to_owned());
+    let err = send(&app, &task, "Do not transmit this").1.unwrap_err();
+    assert!(err.contains("original ACP account"), "{err}");
+    assert!(!app.lock().unwrap().full.contains(text(&task)));
+    let retry = send(&app, &task, "Still private").1.unwrap_err();
+    assert_eq!(retry, ion_acp::ACCOUNT_UNVERIFIED);
+    assert!(!app.lock().unwrap().full.contains(text(&task)));
+    let live = app.lock().unwrap().snapshot(None);
+    assert_eq!(
+        live["projects"][0]["tasks"][0]["turns"][5]["error"],
+        "account_unverified"
+    );
+    let trace = fs::read_to_string(&log).unwrap();
+    assert!(
+        trace.contains("auth bob") && trace.lines().all(|l| l == "auth bob"),
+        "{trace}"
+    );
+    drop(app);
+    for _ in 0..2 {
+        let app = open();
+        let page = app
+            .lock()
+            .unwrap()
+            .command("/api/history", &json!({"project":project,"task":task}))
+            .unwrap();
+        assert_eq!(page["turns"][0]["text"], "Legacy answer");
+        assert_eq!(page["turns"][1]["prompt"], "Private first question");
+        assert_eq!(page["turns"][3]["status"], "done");
+        for i in [4, 5] {
+            assert_eq!(page["turns"][i]["status"], "failed");
+            assert_eq!(page["turns"][i]["error"], "account_unverified");
+        }
+        assert_eq!(fs::read_to_string(&log).unwrap(), trace);
+    }
+    let app = open();
+    send(&app, &task, "Fresh question").1.unwrap();
+    let trace = fs::read_to_string(log).unwrap();
+    assert!(trace.contains("Fresh question") && !trace.contains("session/load"));
+    for prior in [
+        "Legacy question",
+        "Legacy answer",
+        "Private first question",
+        "Second question",
+        "Router failure probe",
+        "Do not transmit this",
+        "Still private",
+    ] {
+        assert!(!trace.contains(prior));
+    }
 }
 
 fn workflow(prompt: &str, access: &str, decision: Option<&str>) -> Value {
@@ -390,12 +508,16 @@ fn failed_turn_insert_never_launches_and_retry_commits_once() {
     sql(
         "CREATE TRIGGER fail_turn BEFORE INSERT ON turns BEGIN SELECT RAISE(ABORT,'fixture write failure'); END;",
     );
-    assert!(submit().err().unwrap().contains("fixture write failure"));
+    let error = submit().err().unwrap();
+    assert_eq!(
+        error,
+        "Could not save Ion history. Check disk space and permissions."
+    );
     {
         let mut d = state.lock().unwrap();
         assert!(d.runs.is_empty());
         assert_eq!(d.projects, before);
-        assert!(text(&d.snapshot(None)["saveError"]).contains("Could not save"));
+        assert_eq!(d.snapshot(None)["saveError"], error);
     }
     assert_eq!(
         sql("SELECT count(*) FROM tasks; SELECT count(*) FROM turns;"),

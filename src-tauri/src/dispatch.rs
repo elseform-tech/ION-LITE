@@ -1,19 +1,24 @@
 use crate::state::*;
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
-pub fn dispatch(run: &Run, args: Value) -> Reply {
-    supervise(run, args, crate::turns::worker)
+pub fn dispatch(run: &Run, args: Value, revoked: &AtomicBool) -> Reply {
+    supervise(run, args, revoked, crate::turns::worker)
 }
 
 fn supervise(
     run: &Run,
     args: Value,
+    revoked: &AtomicBool,
     worker: impl Fn(&Run, &Value, Value) -> Reply + Sync,
 ) -> Reply {
     let mut batch = Vec::new();
     let mut width = 1;
-    run.change_with_state(true, |task, desktop| {
+    run.change_with_state(true, Some(&args), |task, desktop| {
+        if revoked.load(Ordering::Acquire) {
+            return Err("Assignment expired.".into());
+        }
         let turn = last(task);
         batch = ion_core::scheduler::plan(
             desktop.project(&run.project)?,
@@ -40,8 +45,12 @@ fn supervise(
         Ok(())
     })?;
 
+    #[cfg(all(debug_assertions, any(test, ion_visual_oracle)))]
+    if run.config["interruptDispatch"] == "claim" {
+        std::process::exit(74);
+    }
     while batch.iter().any(|j| j["status"] == "queued") {
-        if run.stopped() {
+        if run.stopped() || revoked.load(Ordering::Acquire) {
             return Err("Stopped".into());
         }
         let ready = next_group(&batch, width);
@@ -54,7 +63,10 @@ fn supervise(
                 let job = &batch[index];
                 let deps = inputs(&batch, job);
                 let worker = &worker;
-                workers.push((index, scope.spawn(move || execute(run, job, deps, worker))));
+                workers.push((
+                    index,
+                    scope.spawn(move || execute(run, job, deps, revoked, worker)),
+                ));
             }
             workers
                 .into_iter()
@@ -131,6 +143,7 @@ fn execute(
     run: &Run,
     job: &Value,
     deps: Option<Value>,
+    revoked: &AtomicBool,
     worker: &impl Fn(&Run, &Value, Value) -> Reply,
 ) -> Reply {
     let review = job["review"] == true;
@@ -139,6 +152,9 @@ fn execute(
     let mut launch = Value::Null;
     let outcome = if let Some(deps) = deps {
         run.change(true, |task| {
+            if revoked.load(Ordering::Acquire) {
+                return Err("Assignment expired.".into());
+            }
             let turn = last(task);
             if job["readOnly"] != true && !turn["reviewState"].is_null() {
                 for prior in turn["jobs"]
@@ -163,7 +179,7 @@ fn execute(
             }
             Ok(())
         })?;
-        if run.stopped() {
+        if run.stopped() || revoked.load(Ordering::Acquire) {
             return Err("Stopped".into());
         }
         Some(
@@ -174,6 +190,10 @@ fn execute(
         None
     };
 
+    #[cfg(all(debug_assertions, any(test, ion_visual_oracle)))]
+    if run.config["interruptDispatch"] == "result" && matches!(outcome, Some(Ok(_))) {
+        std::process::exit(75);
+    }
     run.change(true, |task| {
         let turn = last(task);
         let current = record(turn, job)?;
@@ -289,6 +309,181 @@ mod tests {
         assert!(inputs(list(&jobs), &jobs[3]).is_none());
     }
 
+    #[cfg(debug_assertions)]
+    fn dispatch_sandbox() -> (std::path::PathBuf, Run) {
+        let dir = std::env::temp_dir().join(format!("ion-dispatch-{}", id()));
+        let state = Arc::new(Mutex::new(Desktop::sandbox(&dir, json!({})).unwrap()));
+        let run = {
+            let mut d = state.lock().unwrap();
+            d.models = json!([{"id":"test","efforts":[]}]);
+            let p = d.command("/api/project", &json!({"cwd":dir})).unwrap();
+            let view = d.snapshot(None);
+            let epoch = text(&view["projects"][0]["admissionEpoch"]);
+            d.send(&state, &json!({"project":p,"prompt":"Check export","access":"approval","clientOperationId":format!("{epoch}:send")})).unwrap().1.unwrap()
+        };
+        run.change(true, |task| {
+            let turn = last(task);
+            turn["startedAt"] = turn["at"].clone();
+            Ok(())
+        })
+        .unwrap();
+        (dir, run)
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn denied_worker_checkpoint_or_result_never_replays_an_effect() {
+        use ion_storage::v3::dispatch::{self, Admission, Outcome, Write};
+        use std::sync::atomic::AtomicUsize;
+
+        for (transition, launches) in [("running", 0), ("done", 1)] {
+            let (dir, run) = dispatch_sandbox();
+            let args = json!({"operationId":"write","assignments":[
+                {"botId":"engineering","prompt":"Write once","readOnly":false}]});
+            {
+                let d = run.state.lock().unwrap();
+                let Database::V3(profile) = &d.store else {
+                    panic!()
+                };
+                profile.db.execute_batch(&format!("CREATE TEMP TRIGGER deny_job BEFORE UPDATE OF status ON main.jobs
+                    WHEN NEW.status='{transition}' BEGIN SELECT RAISE(ABORT,'denied worker transition'); END;")).unwrap();
+            }
+            let effects = AtomicUsize::new(0);
+            let result = supervise(&run, args.clone(), &AtomicBool::new(false), |_, _, _| {
+                effects.fetch_add(1, Ordering::SeqCst);
+                Ok(json!("Written"))
+            });
+            assert!(result.is_err() && run.stopped());
+            assert_eq!(effects.load(Ordering::SeqCst), launches);
+            {
+                let mut d = run.state.lock().unwrap();
+                assert!(d.failure.is_some());
+                let Database::V3(profile) = &mut d.store else {
+                    panic!()
+                };
+                let db = &mut profile.db;
+                let (op, job, revision): (String, String, i64) = db
+                    .query_row(
+                        "SELECT dispatch_id,job_id,revision FROM jobs,profile WHERE report IS NULL",
+                        [],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    )
+                    .unwrap();
+                // The host sanitizes save errors. Verify the precise failing storage transition
+                // against the rolled-back state, without executing the worker again.
+                let w = Write {
+                    turn: &run.turn,
+                    revision,
+                    now: now() as i64,
+                };
+                let denied = if launches == 0 {
+                    dispatch::checkpoint(db, w, &op, &job)
+                } else {
+                    dispatch::complete(db, w, &op, &job, Outcome::Report("Written"))
+                };
+                assert_eq!(denied.unwrap_err(), "denied worker transition");
+                db.execute_batch("DROP TRIGGER deny_job").unwrap();
+            }
+            run.finish(result);
+            {
+                let mut d = run.state.lock().unwrap();
+                assert!(d.runs.is_empty() && d.full.is_empty() && d.failure.is_none());
+                assert!(d.snapshot(None)["projects"][0]["request"].is_null());
+                let Database::V3(profile) = &mut d.store else {
+                    panic!()
+                };
+                let db = &mut profile.db;
+                let w = Write {
+                    turn: &run.turn,
+                    revision: 0,
+                    now: now() as i64,
+                };
+                let retry = dispatch::admit(db, w, &args, &[]).unwrap();
+                let expected = if launches == 0 {
+                    assert!(matches!(retry, Admission::Replay(_)));
+                    "cancelled"
+                } else {
+                    assert!(matches!(retry, Admission::Unknown(_)));
+                    "unknown"
+                };
+                db.query_row(
+                    "SELECT 1 FROM turns t JOIN jobs j USING(turn_id)
+                    JOIN operations o ON j.dispatch_id=o.operation_id
+                    WHERE t.phase='terminal' AND t.outcome='stopped' AND j.status='stopped'
+                    AND j.report IS NULL AND (j.started_at IS NOT NULL)=?1 AND o.state=?2
+                    AND (o.result IS NULL)=?1 AND (SELECT count(*) FROM jobs)=1",
+                    (launches as i64, expected),
+                    |_| Ok(()),
+                )
+                .unwrap();
+            }
+            drop(run);
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn revoked_assignment_cannot_start_the_next_worker() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let (dir, run) = dispatch_sandbox();
+        let state = run.state.clone();
+        let args = json!({"operationId":"revoke","assignments":[
+            {"botId":"research","prompt":"Read requirements","readOnly":true},
+            {"botId":"engineering","prompt":"Implement","dependsOn":["research"]}]});
+        let revoked = AtomicBool::new(false);
+        let (started, calls) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        let blocked = Mutex::new(blocked);
+        let result = thread::scope(|scope| {
+            let supervisor = scope.spawn(|| {
+                supervise(&run, args, &revoked, |_, job, _| {
+                    started.send(job["botId"].clone()).unwrap();
+                    if job["botId"] == "research" {
+                        blocked
+                            .lock()
+                            .unwrap()
+                            .recv_timeout(Duration::from_secs(5))
+                            .unwrap();
+                    }
+                    Ok(json!("Complete"))
+                })
+            });
+            assert_eq!(
+                calls.recv_timeout(Duration::from_secs(5)).unwrap(),
+                "research"
+            );
+            revoked.store(true, Ordering::Release);
+            release.send(()).unwrap();
+            supervisor.join().unwrap()
+        });
+        assert_eq!(calls.try_recv().ok(), None, "launched after revocation");
+        assert!(result.is_err());
+        run.finish(result);
+        {
+            let d = state.lock().unwrap();
+            assert!(d.runs.is_empty() && d.failure.is_none());
+            let Database::V3(profile) = &d.store else {
+                panic!()
+            };
+            profile
+                .db
+                .query_row(
+                    "SELECT 1 FROM turns WHERE phase='terminal'
+                AND (SELECT count(*) FROM jobs WHERE status='done')=1
+                AND (SELECT count(*) FROM jobs WHERE status='stopped' AND started_at IS NULL)=1
+                AND NOT EXISTS(SELECT 1 FROM operations WHERE state IN ('admitted','running'))",
+                    [],
+                    |_| Ok(()),
+                )
+                .unwrap();
+        }
+        drop(run);
+        drop(state);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn dispatch_commits_before_execution_and_returns_review() {
         let dir = std::env::temp_dir().join(format!("ion-dispatch-{}", id()));
@@ -310,7 +505,7 @@ mod tests {
                 "review":{"botId":"qa","prompt":"Check"}});
             let (send, recv) = std::sync::mpsc::channel();
             let waiting = Mutex::new(recv);
-            let result = supervise(&run, args, |run, job, deps| {
+            let result = supervise(&run, args, &AtomicBool::new(false), |run, job, deps| {
                 let p = run.read()?;
                 let t = &p["tasks"][0]["turns"][0];
                 assert_eq!(t["dispatchCalls"], 1);

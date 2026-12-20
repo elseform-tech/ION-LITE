@@ -1,6 +1,7 @@
 {
   "build": { "features": ["slim"] },
   "bundle": {
+    "linux": { "deb": { "files": { "usr/lib/Ion Lite/runtime/dictation/": "runtime/dictation/" } } },
     "resources": [
       "runtime/node",
       "runtime/node.LICENSE",

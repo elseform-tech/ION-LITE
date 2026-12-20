@@ -82,7 +82,7 @@ const display = glyph('<rect x="3" y="4" width="18" height="13" rx="2"/><path d=
 const teamIcon = glyph('<circle cx="8" cy="8" r="3.5"/><path d="M2 20v-1a6 5 0 0 1 12 0v1M16 5a3.5 3.5 0 0 1 0 7m2 3q4 1 4 5"/>')
 
 // Color the same landscape with the active system or manual palette.
-const landscape = `<div class="vista" aria-hidden="true">
+const landscape = () => `<div class="vista" aria-hidden="true">
   <svg viewBox="0 0 480 166" preserveAspectRatio="xMidYMid slice">
     <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="var(--zenith)"/><stop offset="1" stop-color="var(--dusk)"/></linearGradient></defs>
     <rect width="480" height="166" fill="url(#sky)"/>
@@ -100,10 +100,11 @@ const landscape = `<div class="vista" aria-hidden="true">
 export function connect(post, modal, refresh, currentProject, sync, reveal) {
   function show(initial = 'look') {
     const sections = [['look','Appearance',sun],['team','Team limits',teamIcon],['server','Codex',icons.cpu]]
+    if (currentProject()?.recovery) sections.splice(1)
     modal('Settings', `<div id="preferences">
       <nav aria-label="Settings">${sections.map(([key,label,icon])=>`<button data-settings="${key}" aria-controls="prefs-${key}">${icon}${label}</button>`).join('')}</nav>
       <section id="prefs-look" aria-label="Appearance">
-        <h3>Appearance</h3>${landscape}
+        <h3>Appearance</h3>${landscape()}
         <select hidden id="appearance" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
         <div class="schemes" role="group" aria-label="Theme">${[['system','System',display],['light','Light',sun],['dark','Dark',moon]].map(([key,title,icon])=>`<button data-scheme="${key}">${icon}${title}</button>`).join('')}</div>
         <label class="motion-switch">Animate avatars<input type="checkbox" role="switch" id="animate"></label>
@@ -125,6 +126,9 @@ export function connect(post, modal, refresh, currentProject, sync, reveal) {
       await post(action,data)
       await sync()
     }))
+    if (currentProject()?.departmentMemory && !currentProject().recovery) {
+      prefs.querySelector('#prefs-team').insertAdjacentHTML('beforeend','<button class="option" data-memory-department="">Department memory</button>')
+    }
     const animate = prefs.querySelector('#animate')
     animate.checked = !document.documentElement.hasAttribute('data-static')
     animate.onchange = () => {

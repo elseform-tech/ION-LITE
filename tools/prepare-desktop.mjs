@@ -6,7 +6,7 @@ mkdirSync(output,{recursive:true})
 const read=path=>readFileSync(path,'utf8')
 const write=(name,body)=>writeFileSync(join(output,name),body)
 cpSync('public',output,{recursive:true})
-const icons='layout-sidebar folder folder-plus chevron-down edit search plus x arrow-up check lock-open trash circle-check circle-x player-stop at shield-check settings download refresh login folder-open copy cpu text-wrap arrows-maximize zoom-in zoom-out archive archive-off dots pin pin-off file-description'.split(' ')
+const icons='microphone rotate-clockwise users pencil arrows-diagonal layout-sidebar users-group folder folder-plus chevron-down edit search plus x arrow-up check lock-open trash circle-check circle-x player-stop at shield-check settings download refresh login folder-open copy cpu text-wrap arrows-maximize zoom-in zoom-out archive archive-off dots pin pin-off file-description'.split(' ')
 write('icons.js','export default '+JSON.stringify(Object.fromEntries(icons.map(name=>[name,
   read('node_modules/@tabler/icons/icons/outline/'+name+'.svg').replace('stroke-width="2"','stroke-width="1.75"')]))))
 for(const [target,source] of Object.entries({
@@ -30,6 +30,8 @@ copyFileSync(adapter+'/dist/index.js',runtime+'/codex-acp.mjs')
 copyFileSync(adapter+'/LICENSE',runtime+'/codex-acp.LICENSE')
 for (const name of ['bin','codex-path']) cpSync(join(binaryDir,name),join(runtime,name),{recursive:true})
 if(process.platform==='linux'){
+  const {prepareDictation}=await import('./prepare-dictation.mjs')
+  prepareDictation(runtime)
   mkdirSync(runtime+'/codex-resources',{recursive:true})
   copyFileSync(join(binaryDir,'codex-resources/bwrap'),runtime+'/codex-resources/bwrap')
 }

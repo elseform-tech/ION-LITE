@@ -15,6 +15,8 @@
   <link rel="stylesheet" href="/settings.css">
   <link rel="stylesheet" href="/response.css">
   <link rel="stylesheet" href="/diagram.css">
+  <link rel="stylesheet" href="/team.css">
+  <link rel="stylesheet" href="/customize.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body class="first-run">
@@ -25,19 +27,26 @@
   </div>
   <div id="shade"></div>
   <aside id="sidebar" aria-label="Workspace">
-    <header><span id="brand"><span id="logo"></span>ion</span><button aria-label="Close sidebar" data-icon="layout-sidebar" data-action="toggle"></button></header>
+    <header>
+      <button aria-label="Close sidebar" data-icon="layout-sidebar" data-action="toggle"></button>
+      <svg class="sky" viewBox="0 0 244 112" aria-hidden="true">
+        <g fill="none" stroke="currentColor">
+          <ellipse cx="122" cy="67" rx="91" ry="25" transform="rotate(-12 122 67)" opacity=".34"/>
+          <ellipse cx="122" cy="67" rx="77" ry="29" transform="rotate(15 122 67)" stroke-dasharray="2 5" opacity=".32"/>
+        </g>
+        <g fill="currentColor">
+          <circle cx="42" cy="94" r="2.6"/><circle cx="184" cy="36" r="2.2"/>
+          <path d="M66 43Q66 51 74 51Q66 51 66 59Q66 51 58 51Q66 51 66 43Z"/>
+          <path d="M191 69Q191 75 197 75Q191 75 191 81Q191 75 185 75Q191 75 191 69Z"/>
+          <path d="M141 23Q141 28 146 28Q141 28 141 33Q141 28 136 28Q141 28 141 23Z"/>
+        </g>
+      </svg>
+      <strong id="ion-name" dir="auto">ion</strong>
+    </header>
     <nav aria-label="Chat actions">
       <button data-action="new"><i data-icon="edit"></i>New chat</button>
       <button data-action="search" aria-label="Search chats" data-icon="search"></button>
     </nav>
-    <div id="views" role="group" aria-label="Sidebar view">
-      <button data-view="recent" aria-controls="recent" aria-pressed="true">Chats</button>
-      <button data-view="people" aria-controls="people" aria-pressed="false">Team</button>
-    </div>
-    <section id="people" aria-label="Team" hidden>
-      <div id="team"></div>
-      <div id="add-team"><button data-action="add-department" aria-label="Add department"><i data-icon="folder-plus"></i>Department</button><button data-action="add" aria-label="Add bot"><i data-icon="plus"></i>Ion</button></div>
-    </section>
     <section id="recent" aria-label="Chats">
       <button id="live-team" data-action="live-team" hidden></button>
       <div id="tasks"></div>
@@ -54,6 +63,11 @@
       <button id="stop" hidden form="composer" formnovalidate aria-label="Stop task" data-icon="player-stop"></button>
       <button id="fresh" data-icon="edit" aria-label="New task" data-action="new"></button>
     </header>
+    <div id="views" role="group" aria-label="Ion controls">
+      <span id="mascot" role="img" aria-label="Ion"></span>
+      <button data-view="customize" aria-label="Customize Ion" title="Customize Ion" aria-controls="customize" aria-expanded="false" data-icon="pencil"></button>
+      <button data-view="people" aria-label="Team" title="Team" aria-controls="people" aria-expanded="false" data-icon="users"></button>
+    </div>
     <div id="workspace">
       <div id="thread" tabindex="0" aria-label="Task history"><button id="older" hidden>Earlier messages</button><div id="messages"></div></div>
       <div id="welcome">
@@ -66,25 +80,56 @@
         <button id="restore" data-action="restore" hidden><i data-icon="archive-off"></i>Restore chat</button>
         <button id="first" class="primary" data-action="folder"><i data-icon="folder-plus"></i>Open project</button>
         <div id="requests"></div>
+        <div id="recoveryStatus" role="status" hidden></div>
         <form id="composer">
-          <div id="mentions" role="listbox" aria-label="Team members" hidden></div>
-          <textarea rows="1" id="prompt" aria-controls="mentions" aria-autocomplete="list" aria-haspopup="listbox" aria-label="Message Ion" placeholder="Message Ion" maxlength="32000" required></textarea>
+          <div id="mentions" role="listbox" aria-label="Ions and departments" hidden></div>
+          <div id="recipients" class="recipients" role="status" aria-label="Selected recipients"></div>
+          <div id="dictation-status" role="status" hidden></div>
+          <textarea rows="1" id="prompt" aria-describedby="recoveryStatus" aria-controls="mentions" aria-autocomplete="list" aria-haspopup="listbox" aria-label="Message Ion" placeholder="Message Ion" maxlength="32000" required></textarea>
           <div class="tools">
-            <button type="button" aria-label="Mention a bot" data-action="mention" data-icon="at"></button>
+            <button type="button" aria-label="Mention an Ion or department" data-action="mention" data-icon="at"></button>
             <button type="button" id="access" data-action="access" aria-haspopup="dialog"></button>
             <div id="inference">
               <select id="model" aria-label="Chief model" title="Chief model" disabled><option>Model</option></select>
               <select id="effort" aria-label="Chief reasoning effort" title="Chief reasoning effort" disabled><option>Effort</option></select>
             </div>
-            <button id="send" disabled data-icon="arrow-up" aria-label="Send"></button>
+            <div class="submit-tools">
+              <button type="button" id="dictate" hidden data-icon="microphone" aria-label="Start dictation" aria-pressed="false"></button>
+              <button id="send" aria-describedby="recoveryStatus" disabled data-icon="arrow-up" aria-label="Send"></button>
+            </div>
           </div>
         </form>
         <button id="setup" type="button" hidden></button>
-        <div id="notice" role="alert"></div>
-        <div id="saveError" class="error" role="alert"></div>
+        <div id="notice" role="status"></div>
+        <div id="saveStatus">
+          <div>
+            <div id="saveTarget" role="status"></div>
+            <div id="saveError" class="error" role="alert"></div>
+          </div>
+          <button type="button" id="retrySave" aria-describedby="saveTarget saveError" hidden>Retry save</button>
+        </div>
       </div>
     </div>
   </main>
+  <div id="panel-shade" hidden></div>
+  <aside class="inspector" id="people" aria-labelledby="team-title" hidden>
+    <header>
+      <h2 id="team-title">Team</h2>
+      <button data-action="search-team" title="Search team" aria-label="Search team" data-icon="search"></button>
+      <button data-action="expand-team" title="Expand Team" aria-label="Expand Team" aria-pressed="false" data-icon="arrows-diagonal"></button>
+      <button data-action="close-panel" aria-label="Close Team" data-icon="x"></button>
+      <span id="team-summary"></span>
+    </header>
+    <div id="team"></div>
+    <div id="add-team"><button data-action="add-department" aria-label="Add department"><i data-icon="folder-plus"></i>Department</button><button data-action="add" aria-label="Add Ion"><i data-icon="plus"></i>Ion</button></div>
+  </aside>
+  <aside class="inspector" id="customize" aria-labelledby="customize-title" hidden>
+    <header>
+      <h2 id="customize-title">Customize Ion</h2>
+      <button data-action="close-panel" aria-label="Close customization" data-icon="x"></button>
+    </header>
+    <form id="personalize"></form>
+  </aside>
   <dialog id="dialog" aria-labelledby="modalTitle"></dialog>
 </body>
 </html>

@@ -7,10 +7,11 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc,
 };
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::ipc::Channel;
 
 pub type Reply = Result<Value, String>;
+const SAVE_ERROR: &str = "Could not save Ion history. Check disk space and permissions.";
 pub type Shared = Arc<Mutex<Desktop>>;
 pub fn now() -> u64 {
     SystemTime::now()
@@ -31,10 +32,63 @@ pub fn text(value: &Value) -> &str {
 struct Pending {
     project: String,
     request: Value,
+    deadline: Option<Instant>,
     reply: mpsc::Sender<Value>,
 }
+pub enum Database {
+    V2(Store),
+    #[cfg(any(
+        debug_assertions,
+        all(unix, any(feature = "recovery-package", feature = "v3-package"))
+    ))]
+    V3(ion_storage::v3::desktop_profile::Profile),
+}
+impl Database {
+    pub fn load(&self) -> Reply {
+        match self {
+            Self::V2(store) => store.load(),
+            #[cfg(any(
+                debug_assertions,
+                all(unix, any(feature = "recovery-package", feature = "v3-package"))
+            ))]
+            Self::V3(profile) => ion_storage::v3::desktop_read::overview(&profile.db),
+        }
+    }
+    pub fn legacy(&mut self) -> Option<&mut Store> {
+        match self {
+            Self::V2(store) => Some(store),
+            #[cfg(any(
+                debug_assertions,
+                all(unix, any(feature = "recovery-package", feature = "v3-package"))
+            ))]
+            Self::V3(_) => None,
+        }
+    }
+}
+
+#[cfg(all(debug_assertions, any(test, ion_visual_oracle)))]
+pub enum Recovery {
+    Offline,
+    Activate(String),
+    Renew { prompt: String, previous: String },
+    Reopen,
+}
+
 pub struct Desktop {
-    pub store: Store,
+    pub store: Database,
+    #[cfg(any(
+        debug_assertions,
+        all(unix, any(feature = "recovery-package", feature = "v3-package"))
+    ))]
+    pub migration_source: Option<PathBuf>,
+    #[cfg(any(debug_assertions, all(unix, feature = "recovery-package")))]
+    pub(crate) reviewed_prompt: Option<String>,
+    #[cfg(any(
+        debug_assertions,
+        all(unix, any(feature = "recovery-package", feature = "v3-package"))
+    ))]
+    pub(crate) reordered: HashSet<(String, bool)>,
+    epoch: Option<String>,
     pub projects: Value,
     pub selected: Option<Value>,
     pub runs: HashMap<String, Arc<AtomicBool>>,
@@ -44,16 +98,138 @@ pub struct Desktop {
     pub version: u64,
     full_version: u64,
     pub connection: Value,
+    #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+    pub memory_account: Option<String>,
     pub models: Value,
     pub home: PathBuf,
     pub failure: Option<String>,
+    // At most one active turn per project. Keep the uncommitted value out of snapshots.
+    pending_finals: HashMap<String, (String, Value)>,
 }
 impl Desktop {
     pub fn open(home: &Path, connection: Value) -> Result<Self, String> {
-        let store = Store::open(home)?;
+        Self::with_database(home, connection, Database::V2(Store::open(home)?), None)
+    }
+    #[cfg(debug_assertions)]
+    pub fn sandbox(home: &Path, connection: Value) -> Result<Self, String> {
+        Self::from_profile(
+            home,
+            connection,
+            ion_storage::v3::desktop_profile::Profile::open(home)?,
+        )
+    }
+    #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+    pub fn migrated(home: &Path, connection: Value, path: &Path) -> Result<Self, String> {
+        use ion_storage::v3::{Source, activation};
+        let source = if path.file_name().is_some_and(|s| s == "projects.json") {
+            Source::Electron(path)
+        } else if path.extension().is_some_and(|s| s == "sqlite3") {
+            Source::Sqlite(path)
+        } else {
+            return Err("Supply a closed projects.json or .sqlite3 rehearsal copy.".into());
+        };
+        let check = |projects: &Value| crate::migration_scope::validate(home, path, projects);
+        check(&json!([]))?;
+        let profile = activation::open_checked(home, source, check)?;
+        let mut state = Self::from_profile(home, connection, profile)?;
+        check(&state.projects)?;
+        state.migration_source = Some(path.to_owned());
+        Ok(state)
+    }
+    #[cfg(all(
+        unix,
+        any(
+            feature = "recovery-package",
+            all(debug_assertions, any(test, ion_visual_oracle))
+        )
+    ))]
+    pub fn offline(home: &Path, custody: &Path) -> Result<Self, String> {
+        let lab = crate::migration_scope::recovery_lab(home, custody)?;
+        let profile = ion_storage::v3::recovery::offline(lab, custody)?;
+        Self::with_database(home, json!({"reviewed":true}), Database::V3(profile), None)
+    }
+    #[cfg(all(debug_assertions, any(test, ion_visual_oracle)))]
+    pub fn reviewed(
+        home: &Path,
+        mut connection: Value,
+        path: &Path,
+        custody: &Path,
+        mode: Recovery,
+    ) -> Result<Self, String> {
+        let lab = home.parent().ok_or("Missing rehearsal")?;
+        if let Recovery::Activate(p) | Recovery::Renew { prompt: p, .. } = &mode
+            && (p.trim().is_empty() || p.trim() != p || p.encode_utf16().count() > 32000)
+        {
+            return Err("Invalid approved prompt.".into());
+        }
+        if home != lab.join("profile")
+            || (path != lab.join("projects.json") && path != lab.join("closed.sqlite3"))
+            || custody.starts_with(lab.parent().ok_or("Missing output")?)
+        {
+            return Err("Expected disposable migration lab".into());
+        }
+        // An offline view is authorized by the independent proof, not by the
+        // availability of an old source or any project directory.
+        if matches!(mode, Recovery::Offline) {
+            return Self::offline(home, custody);
+        }
+        crate::migration_scope::validate(home, path, &json!([]))?;
+        let activate = matches!(mode, Recovery::Activate(_) | Recovery::Renew { .. });
+        if !activate {
+            connection = json!({});
+        }
+        connection["reviewed"] = json!(true);
+        let mut profile = match &mode {
+            Recovery::Renew { previous, .. } => {
+                ion_storage::v3::recovery::renew(lab, custody, previous)?
+            }
+            _ => ion_storage::v3::recovery::reviewed(lab, custody, activate)?,
+        };
+        profile.recover(now() as i64)?;
+        let epoch = profile.epoch()?;
+        if !activate {
+            profile = ion_storage::v3::recovery::pin(profile)?;
+        }
+        let mut state = Self::with_database(home, connection, Database::V3(profile), Some(epoch))?;
+        crate::migration_scope::validate(home, path, &state.projects)?;
+        state.migration_source = Some(path.to_owned());
+        if let Recovery::Activate(prompt) | Recovery::Renew { prompt, .. } = mode {
+            state.reviewed_prompt = Some(prompt);
+        }
+        Ok(state)
+    }
+    #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+    fn from_profile(
+        home: &Path,
+        connection: Value,
+        mut profile: ion_storage::v3::desktop_profile::Profile,
+    ) -> Result<Self, String> {
+        profile.recover(now() as i64)?;
+        let epoch = profile.epoch()?;
+        Self::with_database(home, connection, Database::V3(profile), Some(epoch))
+    }
+    fn with_database(
+        home: &Path,
+        connection: Value,
+        store: Database,
+        epoch: Option<String>,
+    ) -> Result<Self, String> {
         let projects = store.load()?;
         Ok(Self {
             store,
+            #[cfg(any(
+                debug_assertions,
+                all(unix, any(feature = "recovery-package", feature = "v3-package"))
+            ))]
+            migration_source: None,
+            #[cfg(any(debug_assertions, all(unix, feature = "recovery-package")))]
+            reviewed_prompt: None,
+            #[cfg(any(
+                debug_assertions,
+                all(unix, any(feature = "recovery-package", feature = "v3-package"))
+            ))]
+            reordered: HashSet::new(),
+            epoch,
             projects,
             selected: None,
             runs: HashMap::new(),
@@ -63,9 +239,12 @@ impl Desktop {
             version: 1,
             full_version: 1,
             connection,
+            #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+            memory_account: None,
             models: json!([]),
             home: home.into(),
             failure: None,
+            pending_finals: HashMap::new(),
         })
     }
     pub fn notify(&mut self) {
@@ -100,6 +279,27 @@ impl Desktop {
         }
         let mut projects = self.projects.clone();
         for p in projects.as_array_mut().unwrap() {
+            #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+            if matches!(self.store, Database::V3(_)) && self.connection["reviewed"] != true {
+                p["departmentMemory"] = json!(true);
+            }
+            if let Some((task, turn)) = self.pending_finals.get(text(&p["id"])) {
+                p["pendingSave"] = json!({"task":task,"turn":turn["id"]});
+            }
+            #[cfg(any(debug_assertions, all(unix, feature = "recovery-package")))]
+            if self.connection["reviewed"] == true {
+                if let Some(prompt) = &self.reviewed_prompt {
+                    p["recovery"] = json!("approved");
+                    p["approvedPrompt"] = json!(prompt);
+                } else {
+                    p["recovery"] = json!("read-only");
+                }
+            }
+            if let Some(epoch) = &self.epoch
+                && p["recovery"] != "read-only"
+            {
+                p["admissionEpoch"] = json!(epoch);
+            }
             if let Some(tasks) = p["tasks"].as_array_mut() {
                 for task in tasks {
                     if let Some(obj) = task.as_object_mut() {
@@ -119,25 +319,87 @@ impl Desktop {
         json!({"projects":projects,"version":version,"selected":self.selected.take(),"saveError":self.failure})
     }
     pub fn commit(&mut self, next: Value) -> Result<(), String> {
-        let result = self.store.save(&next);
+        let result = match &mut self.store {
+            Database::V2(store) => store.save(&next),
+            #[cfg(all(not(debug_assertions), unix, feature = "recovery-package"))]
+            Database::V3(_) => return Err("Recovered history is read-only.".into()),
+            #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+            Database::V3(profile) => profile.edit_projects(&next),
+        };
         self.check_save(result)?;
         self.projects = next;
         self.notify();
         Ok(())
     }
     fn check_save(&mut self, result: Result<(), String>) -> Result<(), String> {
-        if let Err(e) = result {
+        if result.is_err() {
             for run in self.runs.values() {
                 run.store(true, Ordering::Release)
             }
             self.requests.clear();
-            self.failure =
-                Some("Could not save Ion history. Check disk space and permissions.".into());
+            let message = SAVE_ERROR;
+            #[cfg(debug_assertions)]
+            let message = if self.connection["reviewed"] == true {
+                // Custody may have advanced even if the SQLite commit failed.
+                if self.reviewed_prompt.take().is_some() {
+                    "Ion could not confirm the approved chat was saved. No request was sent. Keep this copy for review."
+                } else {
+                    "Ion could not confirm the reply was saved. Do not resend. Keep this copy for review."
+                }
+            } else {
+                message
+            };
+            self.failure = Some(message.into());
             self.notify();
-            return Err(e);
+            return Err(message.into());
         }
-        self.failure = None;
+        if !self.has_unsaved_reply() {
+            self.failure = None;
+        }
         Ok(())
+    }
+    pub fn has_unsaved_reply(&self) -> bool {
+        !self.pending_finals.is_empty()
+    }
+    #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+    fn retry_save(&mut self, project: &str, data: &Value) -> Reply {
+        let expired = "This save is no longer pending.";
+        let (task, turn) = self.pending_finals.get(project).ok_or(expired)?;
+        let head = &self.project(project)?["tasks"][0];
+        if data["task"] != *task
+            || data["turn"] != turn["id"]
+            || head["id"] != *task
+            || list(&head["turns"])
+                .last()
+                .is_none_or(|t| t["id"] != turn["id"] || t["unsaved"] != true)
+        {
+            return Err(expired.into());
+        }
+        let Database::V3(profile) = &mut self.store else {
+            return Err(expired.into());
+        };
+        // Only the host's retained result is writable. Never re-enter the agent.
+        let pending = profile
+            .retry_terminal(project, task, turn)
+            .map_err(|_| SAVE_ERROR)?;
+        let (_, mut saved) = self.pending_finals.remove(project).unwrap();
+        crate::memory::strip(&mut saved);
+        if pending {
+            saved["effectState"] = json!("pending");
+        }
+        let p = self
+            .projects
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|p| p["id"] == project)
+            .unwrap();
+        *last(&mut p["tasks"][0]) = saved;
+        if !self.has_unsaved_reply() {
+            self.failure = None;
+        }
+        self.notify();
+        Ok(Value::Null)
     }
     pub fn project(&self, key: &str) -> Result<&Value, String> {
         list(&self.projects)
@@ -145,14 +407,65 @@ impl Desktop {
             .find(|p| p["id"] == key)
             .ok_or("Project not found.".into())
     }
+    // Check an existing send before validating a new turn against a changing roster.
+    // The caller holds the same mutex through admission and launch registration.
+    pub fn send(&mut self, state: &Shared, data: &Value) -> Result<(Value, Option<Run>), String> {
+        #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+        if self.epoch.is_some()
+            && let Database::V3(profile) = &mut self.store
+            && let Some(task) = profile.submit(data, None)?
+        {
+            return Ok((json!(task), None));
+        }
+        let preferences = crate::turns::personalization(data, self.connection["reviewed"] == true)?;
+        let task = self.command("/api/turn", data)?;
+        let mut run = Run::begin(state, self, text(&data["project"]), text(&task))?;
+        #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+        if data["skipMemory"] == true {
+            run.memory = None;
+        }
+        run.preferences = preferences;
+        Ok((task, Some(run)))
+    }
     pub fn command(&mut self, route: &str, d: &Value) -> Reply {
         let project = text(&d["project"]);
+        #[cfg(any(debug_assertions, all(unix, feature = "recovery-package")))]
+        if self.connection["reviewed"] == true {
+            match route {
+                "/api/history" | "/api/sidebar" | "/api/activity" | "/api/search" => {}
+                _ if self.epoch.is_none() => return Err("Recovered history is read-only.".into()),
+                #[cfg(debug_assertions)]
+                "/api/stop" => {}
+                #[cfg(debug_assertions)]
+                "/api/turn"
+                    if self
+                        .reviewed_prompt
+                        .as_deref()
+                        .is_some_and(|p| d["prompt"] == p)
+                        && d["access"] == "approval"
+                        && d["task"].is_null()
+                        && d.get("mentions")
+                            .is_none_or(|v| v.as_array().is_some_and(Vec::is_empty))
+                        && d.get("departmentMentions").is_none()
+                        && !text(&d["model"]).trim().is_empty()
+                        && !text(&d["effort"]).trim().is_empty() => {}
+                _ => return Err("Only the reviewed new chat is allowed.".into()),
+            }
+        }
         match route {
             "/api/decision" => {
                 let pos = self
                     .requests
                     .iter()
-                    .position(|r| r.project == project && r.request["id"] == d["id"])
+                    .position(|r| {
+                        r.project == project
+                            && r.request["id"] == d["id"]
+                            && self
+                                .runs
+                                .get(project)
+                                .is_some_and(|run| !run.load(Ordering::Acquire))
+                            && r.deadline.is_none_or(|end| Instant::now() < end)
+                    })
                     .ok_or("This request has expired.")?;
                 let req = &self.requests[pos].request;
                 let reply = match text(&d["decision"]) {
@@ -192,8 +505,83 @@ impl Desktop {
             }
             _ => {}
         }
+        #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+        if route == "/api/turn"
+            && let Some(source) = &self.migration_source
+        {
+            crate::migration_scope::validate(&self.home, source, &self.projects)?;
+        }
+        #[cfg(any(
+            debug_assertions,
+            all(unix, any(feature = "recovery-package", feature = "v3-package"))
+        ))]
+        if matches!(
+            route,
+            "/api/history" | "/api/sidebar" | "/api/activity" | "/api/search"
+        ) && matches!(self.store, Database::V3(_))
+        {
+            return self.page(route, d);
+        }
+        #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+        if route == "/api/retry-save" {
+            return self.retry_save(project, d);
+        }
+        if self.has_unsaved_reply() {
+            return Err("Retry saving the pending reply before making changes.".into());
+        }
         let mut next = self.projects.clone();
+        #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+        if let Database::V3(profile) = &self.store {
+            crate::history::prepare(profile, &mut next, route, d)?;
+        }
         let reply = ion_core::update(&mut next, route, d, &self.models)?;
+        // The core can resolve names from the prompt even without selected chips.
+        #[cfg(debug_assertions)]
+        if route == "/api/turn" && self.connection["reviewed"] == true {
+            let turn = &next[0]["tasks"][0]["turns"][0];
+            if !list(&turn["mentions"]).is_empty() || !list(&turn["departmentMentions"]).is_empty()
+            {
+                return Err("The approved chat cannot address teammates.".into());
+            }
+        }
+        #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+        if route == "/api/project"
+            && let Some(source) = &self.migration_source
+        {
+            crate::migration_scope::validate(&self.home, source, &next)?;
+            if next == self.projects {
+                return Ok(reply);
+            }
+        }
+        #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+        if matches!(route, "/api/turn" | "/api/chat")
+            && let Database::V3(profile) = &mut self.store
+        {
+            let result = crate::history::save(profile, &mut next, route, d);
+            self.check_save(result)?;
+            #[cfg(debug_assertions)]
+            if route == "/api/turn" {
+                self.reviewed_prompt = None;
+            }
+            if route == "/api/chat" && (d.get("pinned").is_some() || d.get("archived").is_some()) {
+                for archived in [true, false] {
+                    self.reordered.insert((project.to_owned(), archived));
+                }
+            }
+            self.projects = next;
+            self.notify();
+            return Ok(reply);
+        }
+        #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+        if route == "/api/department" && d.get("turnId").is_some() && self.epoch.is_some() {
+            // The temporary actor lookup above must not become a transcript page.
+            for (prev, p) in list(&self.projects)
+                .iter()
+                .zip(next.as_array_mut().unwrap())
+            {
+                p["tasks"] = prev["tasks"].clone();
+            }
+        }
         self.commit(next)?;
         Ok(reply)
     }
@@ -210,12 +598,15 @@ impl Desktop {
 
 #[derive(Clone)]
 pub struct Run {
+    #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+    pub memory: Option<crate::memory::Policy>,
     pub state: Shared,
     pub project: String,
     pub task: String,
     pub turn: String,
     pub cancel: Arc<AtomicBool>,
     pub config: Value,
+    pub preferences: String,
 }
 impl Run {
     pub fn begin(
@@ -230,11 +621,14 @@ impl Run {
         desktop.runs.insert(project.into(), cancel.clone());
         Ok(Self {
             state: state.clone(),
+            #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+            memory: desktop.memory_policy(project),
             project: project.into(),
             task: task.into(),
             turn,
             cancel,
             config: desktop.connection.clone(),
+            preferences: String::new(),
         })
     }
     pub fn stopped(&self) -> bool {
@@ -248,13 +642,14 @@ impl Run {
     where
         F: FnOnce(&mut Value) -> Result<(), String>,
     {
-        self.change_with_state(durable, |task, _| edit(task))
+        self.change_with_state(durable, None, |task, _| edit(task))
     }
 
     // Read the roster and model catalog under the same lock as the guarded turn update.
     pub(crate) fn change_with_state(
         &self,
         durable: bool,
+        _dispatch: Option<&Value>,
         edit: impl FnOnce(&mut Value, &Desktop) -> Result<(), String>,
     ) -> Result<(), String> {
         let mut d = self.state.lock().unwrap();
@@ -299,7 +694,19 @@ impl Run {
         let mut turns = vec![Value::Null; list(&task["turns"]).len() - 1];
         turns.push(last(&mut active).take());
         active["turns"] = Value::Array(turns);
-        let result = d.store.save_active_turn(&self.project, &active);
+        let desktop = &mut *d;
+        let result = match &mut desktop.store {
+            Database::V2(store) => store.save_active_turn(&self.project, &active),
+            #[cfg(all(not(debug_assertions), unix, feature = "recovery-package"))]
+            Database::V3(_) => return Err("Recovered history is read-only.".into()),
+            #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+            Database::V3(profile) => {
+                let old = list(&desktop.projects[index]["tasks"][0]["turns"])
+                    .last()
+                    .ok_or("Turn expired.")?;
+                profile.update(old, last(&mut active), _dispatch, now() as i64)
+            }
+        };
         d.check_save(result)?;
         let original = &mut d.projects[index]["tasks"][0];
         *last(original) = last(&mut active).take();
@@ -309,28 +716,43 @@ impl Run {
         Ok(())
     }
     pub fn ask(&self, req: Value) -> Value {
-        self.ask_until(req, &self.cancel)
+        self.ask_until(req, &self.cancel, None)
     }
-    pub fn ask_until(&self, mut req: Value, revoked: &AtomicBool) -> Value {
+    pub fn ask_until(
+        &self,
+        mut req: Value,
+        revoked: &AtomicBool,
+        deadline: Option<Instant>,
+    ) -> Value {
+        let valid = || {
+            !self.stopped()
+                && !revoked.load(Ordering::Acquire)
+                && deadline.is_none_or(|end| Instant::now() < end)
+        };
         let (send, recv) = mpsc::channel();
         req["id"] = json!(id());
         {
             let mut d = self.state.lock().unwrap();
-            if self.stopped() {
+            if !valid() {
                 return Value::Bool(false);
             }
             d.requests.push(Pending {
                 project: self.project.clone(),
                 request: req.clone(),
+                deadline,
                 reply: send,
             });
             d.notify()
         }
-        while !self.stopped() && !revoked.load(Ordering::Acquire) {
-            match recv.recv_timeout(Duration::from_millis(100)) {
-                Ok(reply) => return reply,
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                _ => {}
+        while valid() {
+            let poll = Duration::from_millis(100);
+            let wait = deadline.map_or(poll, |end| {
+                poll.min(end.saturating_duration_since(Instant::now()))
+            });
+            match recv.recv_timeout(wait) {
+                Ok(reply) if valid() => return reply,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                _ => break,
             }
         }
         let mut d = self.state.lock().unwrap();
@@ -339,22 +761,31 @@ impl Run {
         Value::Bool(false)
     }
     pub fn finish(&self, outcome: Reply) {
+        #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+        let facts = self
+            .memory
+            .as_ref()
+            .filter(|m| m.automatic && outcome.is_ok() && !self.stopped())
+            .and_then(|_| self.read().ok())
+            .map(|p| crate::memory::facts(&p));
         let mut d = self.state.lock().unwrap();
         d.requests.retain(|r| r.project != self.project);
         let mut projects = d.projects.clone();
-        let Some(p) = projects
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|p| p["id"] == self.project)
-        else {
+        let Some(index) = list(&projects).iter().position(|p| p["id"] == self.project) else {
             return;
         };
-        let t = last(&mut p["tasks"][0]);
+        let t = last(&mut projects[index]["tasks"][0]);
         if t["id"] != self.turn {
             return;
         }
-        t["endedAt"] = json!(now());
+        let account_unverified = outcome
+            .as_ref()
+            .is_err_and(|e| e == ion_acp::ACCOUNT_UNVERIFIED);
+        if account_unverified {
+            d.full.remove(&self.task);
+        }
+        let ended = now();
+        t["endedAt"] = json!(ended);
         if self.stopped() {
             t["status"] = json!("stopped");
         } else {
@@ -396,18 +827,67 @@ impl Run {
                 }
             }
         }
-        for job in t["jobs"].as_array_mut().unwrap().iter_mut() {
-            if matches!(text(&job["status"]), "working" | "queued") {
-                job["status"] = json!("stopped")
-            }
-            stop_activity(job)
-        }
-        stop_activity(t);
+        stop_turn_activity(t);
         d.runs.remove(&self.project);
         self.cancel.store(true, Ordering::Release);
+        #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+        if let Database::V3(profile) = &mut d.store {
+            if account_unverified && t["status"] == "failed" {
+                t["error"] = json!("account_unverified");
+            }
+            // A reviewer message alone is not trusted independent evidence.
+            if t["reviewRequired"] == true && t["status"] == "done" {
+                t["status"] = json!("partial");
+                t["reviewState"] = json!("incomplete");
+            }
+            if t["status"] == "done"
+                && let (Some(memory), Some(facts)) = (&self.memory, facts)
+            {
+                t["memoryScope"] = json!(memory.scope);
+                t["memoryFacts"] = facts;
+            }
+            let result = profile.terminal(t, ended as i64).map(|pending| {
+                if pending {
+                    t["effectState"] = json!("pending");
+                }
+            });
+            if d.check_save(result).is_ok() {
+                crate::memory::strip(t);
+                d.projects = projects;
+                d.notify();
+            } else {
+                // Keep only the stream already visible. The final reply did not commit.
+                let retry = d.connection["reviewed"] != true;
+                if retry {
+                    d.pending_finals
+                        .insert(self.project.clone(), (self.task.clone(), t.take()));
+                }
+                mark_unsaved(last(&mut d.projects[index]["tasks"][0]), retry);
+            }
+            return;
+        }
         if d.commit(projects.clone()).is_err() {
             d.projects = projects;
             d.notify()
+        }
+    }
+}
+#[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+pub(super) fn mark_unsaved(turn: &mut Value, retry: bool) {
+    turn["status"] = json!("stopped");
+    if retry {
+        turn["unsaved"] = json!(true);
+    }
+    stop_turn_activity(turn);
+}
+fn stop_turn_activity(turn: &mut Value) {
+    stop_activity(turn);
+    if let Some(jobs) = turn["jobs"].as_array_mut() {
+        for job in jobs {
+            if matches!(text(&job["status"]), "working" | "queued") {
+                job["status"] = json!("stopped");
+            }
+            stop_activity(job);
         }
     }
 }

@@ -1,3 +1,25 @@
+article > .question {
+  margin-bottom:22px; background:var(--user-bubble); color:var(--user-ink);
+  border-radius:17px; line-height:1.45;
+}
+article > .reply:not(:empty) {
+  width:fit-content; max-width:min(100%, 445px); margin-top:10px;
+  padding:11px 16px; border-radius:15px; background:light-dark(#f0f0f2,#272830);
+}
+article > .reply:has(> .answer > :not(p:only-child)) { max-width:100% }
+article > .reply:has(ion-preview) { width:100%; max-width:100% }
+article > .reply > .answer { line-height:1.45 }
+article > .reply > .answer > :first-child { margin-top:0 }
+article > .reply > .answer > :last-child { margin-bottom:0 }
+article > .reply > .answer:empty + .error { margin:0 }
+article > .author { margin:3px 0 0 2px; gap:3px; color:var(--secondary) }
+article > .author .meta { margin:0 4px 0 0; min-width:0; text-align:left; color:inherit }
+article > .author button.meta::after { display:none }
+article > .author button:hover { color:var(--ink) }
+article > .author [data-reply-action] { flex:none; width:32px; padding:6px }
+article > .author .icon { width:17px; height:17px }
+article > .author .meta:focus-visible { text-decoration:underline }
+
 .answer :is(h1,h2,h3,h4) { text-align:left; line-height:1.4 }
 .answer :is(ul,ol) { padding-left:1.55em; margin:.6em 0 }
 .answer li + li { margin-top:.32em }
@@ -48,7 +70,7 @@ ion-preview[aria-busy] > * { visibility:hidden }
 .answer ion-preview:has(audio)[aria-busy] { height:54px }
 .answer ion-preview:has(audio) audio { margin:0 }
 .caption { margin-top:5px; font-size:13px; color:light-dark(#4e586b,#b8becc); padding-inline:2px }
-.unavailable { color:light-dark(#95570d,#ffc380) }
+.unavailable { color:var(--secondary) }
 ion-preview { position:relative }
 ion-preview .expand { position:absolute; top:8px; right:8px; min-height:30px; padding:6px; background:light-dark(#ffffffec,#23252bec); color:light-dark(#5a6373,#c2c9d9); box-shadow:0 1px 5px #1a2e5117 }
 ion-preview .expand:hover { background:light-dark(#edf2ff,#303f61); color:light-dark(#254fac,#afcaff) }

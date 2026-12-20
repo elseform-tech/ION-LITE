@@ -1,0 +1,13 @@
+[
+  {
+    "id":"p1","name":"Northstar","cwd":"/synthetic/northstar",
+    "departments":[{"id":"d1","name":"Metrics","description":"Measure latency"}],
+    "bots":[{"id":"research","departmentId":"d1","name":"Research","kind":"research","role":"Read measurements"}],
+    "tasks":[{"id":"t1","title":"Latency","archived":true,"turns":[
+      {"id":"u1","prompt":"Read latency","access":"approval","status":"done","text":"Median 18 ms","jobs":[
+        {"id":"j1","botId":"research","name":"Research","role":"Read measurements","department":{"id":"d1","name":"Metrics"},"prompt":"Read samples","readOnly":true,"status":"done","text":"18 ms"}
+      ]},
+      {"id":"u2","prompt":"Repeat","access":"approval","status":"working","jobs":[]}
+    ]}]
+  }
+]

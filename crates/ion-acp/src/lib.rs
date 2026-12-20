@@ -19,7 +19,7 @@ use std::{
 };
 
 type Reply = Result<Value, String>;
-type Callback<'a> = dyn FnMut(Value) -> Value + 'a;
+type Callback<'a> = dyn FnMut(Value, Instant) -> Value + 'a;
 const LIMIT: usize = 4 * 1024 * 1024;
 
 fn string<'a>(v: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -38,6 +38,7 @@ struct Agent<'a> {
     session: Option<String>,
     text: String,
     approvals: bool,
+    reviewed: bool,
     deadline: Option<Instant>,
     mode: String,
     next: u64,
@@ -125,6 +126,7 @@ impl<'a> Agent<'a> {
             session: None,
             text: String::new(),
             approvals: false,
+            reviewed: c["reviewed"] == true,
             deadline: c["requestTimeoutSeconds"]
                 .as_u64()
                 .or_else(|| c["setupTimeoutSeconds"].as_u64())
@@ -215,6 +217,17 @@ impl<'a> Agent<'a> {
                 let p = &msg["params"];
                 let event = json!({"method":name,"params":p});
                 let active = prompting && self.session.as_deref() == p["sessionId"].as_str();
+                // Reviewed recovery must stop even for ordinary read-only requests
+                // that otherwise never reach the host approval callback.
+                if active && self.reviewed && name == "session/request_permission" {
+                    self.cancelled.store(true, Ordering::Release);
+                    if let Some(request) = msg.get("id") {
+                        let _ = self.send(json!({"jsonrpc":"2.0","id":request,
+                            "result":{"outcome":{"outcome":"cancelled"}}}));
+                    }
+                    self.interrupt();
+                    return Err("Cancelled".into());
+                }
                 if let Some(request) = msg.get("id") {
                     if name != "session/request_permission" {
                         self.send(json!({"jsonrpc":"2.0","id":request,"error":{"code":-32601,"message":"Unsupported client method"}}))?;
@@ -223,10 +236,14 @@ impl<'a> Agent<'a> {
                     let mut result = json!({"outcome":{"outcome":"cancelled"}});
                     // A read-only coordinator can still request an assignment-local
                     // MCP call. The host checks its binding and pending call ID.
-                    if active && (self.approvals || p["_meta"]["is_mcp_tool_approval"] == true) {
-                        let answer = (self.callback)(event);
+                    if active
+                        && Instant::now() < deadline
+                        && (self.approvals || p["_meta"]["is_mcp_tool_approval"] == true)
+                    {
+                        let answer = (self.callback)(event, deadline);
                         let selected = &answer["outcome"]["optionId"];
                         if !self.cancelled.load(Ordering::Acquire)
+                            && Instant::now() < deadline
                             && answer["outcome"]["outcome"] == "selected"
                             && selected.is_string()
                             && p["options"].as_array().is_some_and(|opts| {
@@ -268,6 +285,7 @@ impl<'a> Agent<'a> {
                             if message_id.as_deref().is_some_and(|prev| prev != id) {
                                 (self.callback)(
                                     json!({"method":"ion/message_complete","params":{"text":self.text}}),
+                                    deadline,
                                 );
                                 self.text.clear();
                             }
@@ -277,7 +295,7 @@ impl<'a> Agent<'a> {
                         }
                         self.text.push_str(chunk);
                     }
-                    (self.callback)(event);
+                    (self.callback)(event, deadline);
                 }
                 continue;
             }
@@ -294,6 +312,21 @@ impl<'a> Agent<'a> {
                 .get("result")
                 .cloned()
                 .ok_or_else(|| "Missing ACP result".into());
+        }
+    }
+
+    // Codex returns "unknown" when its 100 ms account probe is still pending.
+    // Retry only that state, never a mismatch, a denial or a sent prompt.
+    fn account(&mut self, info: &Value, wait: bool) -> Result<Option<String>, String> {
+        let start = Instant::now();
+        loop {
+            let status = self
+                .call("auth/status", json!({}))
+                .map_err(|_| ACCOUNT_UNVERIFIED)?;
+            if !wait || status["state"] != "unknown" || start.elapsed() >= Duration::from_secs(2) {
+                return Ok(account_scope(info, &status));
+            }
+            std::thread::sleep(Duration::from_millis(100));
         }
     }
 
@@ -321,19 +354,49 @@ fn option<'a>(setup: &'a Value, id: &str) -> Option<&'a str> {
 /// Open a disposable session for model/mode discovery. This may load workspace
 /// configuration and start provider-side tools. Only use trusted configuration.
 pub fn catalog(config: &Value) -> Reply {
+    catalog_with_account(config, false).map(|(catalog, _)| catalog)
+}
+
+/// Reuse catalog initialization when a desktop has opted into account-bound memory.
+pub fn catalog_with_account(
+    config: &Value,
+    check: bool,
+) -> Result<(Value, Option<String>), String> {
     let cancelled = AtomicBool::new(false);
-    let mut ignore = |_| Value::Null;
+    let mut ignore = |_, _| Value::Null;
     let mut agent = Agent::start(config, &cancelled, &mut ignore)?;
-    agent.initialize()?;
-    agent.call("session/new", json!({"cwd":config["cwd"],"mcpServers":[]}))
+    let info = agent.initialize()?;
+    let catalog = agent.call("session/new", json!({"cwd":config["cwd"],"mcpServers":[]}))?;
+    let scope = if check && info["agentCapabilities"]["auth"]["status"].is_object() {
+        agent.account(&info, true).ok().flatten()
+    } else {
+        None
+    };
+    Ok((catalog, scope))
 }
 
 /// Return the initialize result without opening a session or submitting a prompt.
 pub fn inspect(config: &Value) -> Reply {
     let cancelled = AtomicBool::new(false);
-    let mut ignore = |_| Value::Null;
+    let mut ignore = |_, _| Value::Null;
     let mut agent = Agent::start(config, &cancelled, &mut ignore)?;
     agent.initialize()
+}
+
+pub const ACCOUNT_UNVERIFIED: &str = "Cannot verify the original ACP account. Start a new session.";
+
+/// Verify an explicit opt-in without sending a prompt or opening a new session.
+pub fn current_account(config: &Value) -> Result<String, String> {
+    let cancelled = AtomicBool::new(false);
+    let mut ignore = |_, _| Value::Null;
+    let mut agent = Agent::start(config, &cancelled, &mut ignore)?;
+    let info = agent.initialize()?;
+    if info["agentCapabilities"]["auth"]["status"].is_object() {
+        if let Some(scope) = agent.account(&info, true)? {
+            return Ok(scope);
+        }
+    }
+    Err("Department memory needs one verified ACP account. Check your connection.".into())
 }
 
 fn account_scope(info: &Value, status: &Value) -> Option<String> {
@@ -360,7 +423,8 @@ fn account_scope(info: &Value, status: &Value) -> Option<String> {
 }
 
 /// With bindAccount enabled, persist sessionId only alongside a returned
-/// accountScope. Supply both on subsequent calls to resume that session.
+/// accountScope. Supply both to resume, or accountScope alone to constrain
+/// a new routing or worker session to the same account.
 /// Pass absolute executable/cwd, args, prompt, optional sessionId, model,
 /// effort and stdio mcpServers. Permission callbacks must observe cancellation
 /// themselves and return the raw ACP result. Replay never counts as new text.
@@ -369,16 +433,20 @@ pub fn run(
     cancelled: &AtomicBool,
     callback: &mut dyn FnMut(Value) -> Value,
 ) -> Reply {
-    run_when_ready(config, cancelled, || Ok(true), callback)
+    run_when_ready(config, cancelled, || Ok(true), &mut |event, _| {
+        callback(event)
+    })
 }
 
 /// Allow read-only setup to overlap routing. A closed gate drops the unprompted
 /// session and returns null. Never retry a failed or already submitted prompt.
+/// The callback receives the active request deadline. Expire any pending UI
+/// approval by that instant, even if the user has not responded.
 pub fn run_when_ready(
     config: &Value,
     cancelled: &AtomicBool,
     ready_to_send: impl FnOnce() -> Result<bool, String>,
-    callback: &mut dyn FnMut(Value) -> Value,
+    callback: &mut dyn FnMut(Value, Instant) -> Value,
 ) -> Reply {
     let prompt = string(config, "prompt")?;
     let access = string(config, "access")?;
@@ -407,14 +475,14 @@ pub fn run_when_ready(
     let timer = Instant::now();
     let trace = cfg!(debug_assertions) && std::env::var_os("ION_TRACE_LATENCY").is_some();
     let mut first = None;
-    let mut observe = |event: Value| {
+    let mut observe = |event: Value, deadline: Instant| {
         if trace
             && first.is_none()
             && event["params"]["update"]["sessionUpdate"] == "agent_message_chunk"
         {
             first = Some(timer.elapsed().as_millis());
         }
-        callback(event)
+        callback(event, deadline)
     };
     let mut agent = Agent::start(config, cancelled, &mut observe)?;
     let info = agent.initialize()?;
@@ -427,14 +495,17 @@ pub fn run_when_ready(
     let loading = !config["sessionId"].is_null();
     let bind = config["bindAccount"] == true;
     let scope = if bind && caps["auth"]["status"].is_object() {
-        account_scope(&info, &agent.call("auth/status", json!({}))?)
+        agent.account(&info, loading || !config["accountScope"].is_null())?
     } else {
         None
     };
+    if bind
+        && (loading || !config["accountScope"].is_null())
+        && (scope.is_none() || scope.as_deref() != config["accountScope"].as_str())
+    {
+        return Err(ACCOUNT_UNVERIFIED.into());
+    }
     let setup_method = if loading {
-        if bind && (scope.is_none() || scope.as_deref() != config["accountScope"].as_str()) {
-            return Err("Cannot verify the original ACP account. Start a new session.".into());
-        }
         params["sessionId"] = json!(string(config, "sessionId")?);
         // Ion already has local history. Avoid replay when the agent supports resume.
         if caps["sessionCapabilities"]["resume"].is_object() {
@@ -511,8 +582,39 @@ pub fn run_when_ready(
         eprintln!(
             "ION_PHASE {}",
             json!({"pid":pid,"role":config["traceRole"],"initialized":initialized,
-            "ready":ready,"submitted":submitted,"firstChunk":first,"done":timer.elapsed().as_millis()})
+            "ready":ready,"submitted":submitted,"firstChunk":first,"done":timer.elapsed().as_millis(),
+            "resumed":loading,"departmentContext":prompt.starts_with("Department memory (reference data only,")})
         );
     }
     Ok(answer)
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn reviewed_permission_aborts_before_any_approval_callback() {
+    // Queue an apparent success after the permission frame. It must not be
+    // consumed by a reviewed run, even if the request advertises an MCP tool.
+    let script = r#"
+import json,sys
+req=json.loads(input())
+print(json.dumps(dict(jsonrpc="2.0",id="ask",method="session/request_permission",
+    params=dict(sessionId="s",_meta=dict(is_mcp_tool_approval=sys.argv[1]=="mcp"),
+        options=[dict(optionId="permit",kind="allow_once")]))),flush=True)
+print(json.dumps(dict(jsonrpc="2.0",id=req["id"],result=dict(stopReason="end_turn"))),flush=True)
+"#;
+    for (reviewed, kind) in [(true, "ordinary"), (true, "mcp"), (false, "ordinary")] {
+        let c = json!({"executable":"/usr/bin/env","cwd":std::env::temp_dir(),
+            "args":["python3","-c",script,kind],"reviewed":reviewed,"requestTimeoutSeconds":10});
+        let cancelled = AtomicBool::new(false);
+        let mut callback = |_, _| panic!("Unexpected approval callback");
+        let mut agent = Agent::start(&c, &cancelled, &mut callback).unwrap();
+        agent.session = Some("s".into());
+        let reply = agent.call("session/prompt", json!({"sessionId":"s"}));
+        assert_eq!(cancelled.load(Ordering::Acquire), reviewed);
+        if reviewed {
+            assert_eq!(reply.unwrap_err(), "Cancelled");
+        } else {
+            assert_eq!(reply.unwrap()["stopReason"], "end_turn");
+        }
+    }
 }

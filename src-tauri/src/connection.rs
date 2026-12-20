@@ -35,13 +35,25 @@ fn default_codex(runtime: &Path) -> PathBuf {
         .unwrap_or_default()
 }
 
+fn settings_path(home: &Path) -> PathBuf {
+    #[cfg(debug_assertions)]
+    if home.join("v3/sandbox").is_dir() {
+        return home.join("v3/sandbox/connection.json");
+    }
+    home.join("v2/connection.json")
+}
+
 pub fn config(home: &Path, runtime: &Path) -> Value {
-    let mut c = json!({"cwd":home,"executable":runtime.join("node"),
+    let c = json!({"cwd":home,"executable":runtime.join("node"),
         "args":[runtime.join("codex-acp.mjs")],"codexPath":default_codex(runtime),
         "codexConfig":{"features":{"multi_agent":false,"multi_agent_v2":false,"apps":false},"web_search":"disabled"}});
+    #[cfg(not(feature = "v3-package"))]
+    let mut c = c;
+    #[cfg(not(feature = "v3-package"))]
     if let Ok(path) = std::env::var("ION_ACP_EXECUTABLE") {
         c = json!({"cwd":home,"executable":path,"args":[]});
-    } else if let Ok(raw) = fs::read(home.join("v2/connection.json"))
+    } else if std::env::var_os("ION_V3_MIGRATE_FROM").is_none()
+        && let Ok(raw) = fs::read(settings_path(home))
         && let Ok(cfg) = serde_json::from_slice::<Value>(&raw)
         && cfg["codexPath"].is_string()
     {
@@ -89,9 +101,28 @@ fn models(data: &Value) -> Value {
     Value::Array(models)
 }
 
-pub fn setup(state: &Shared, action: &str, chosen: Option<PathBuf>, runtime: &Path) -> Reply {
+pub fn setup(
+    state: &Shared,
+    action: &str,
+    chosen: Option<PathBuf>,
+    runtime: impl FnOnce() -> PathBuf,
+) -> Reply {
     let (mut c, home) = {
         let d = state.lock().unwrap();
+        #[cfg(any(
+            debug_assertions,
+            all(unix, any(feature = "recovery-package", feature = "v3-package"))
+        ))]
+        if (d.migration_source.is_some() && matches!(action, "choose" | "auto"))
+            || (d.connection["reviewed"] == true && action != "status")
+        {
+            return Err("Connection changes are unavailable during migration rehearsal.".into());
+        }
+        // Opening a recovered transcript must not start a provider or load its tools.
+        #[cfg(any(debug_assertions, all(unix, feature = "recovery-package")))]
+        if d.connection["reviewed"] == true && d.reviewed_prompt.is_none() {
+            return Ok(json!({"models":[],"offline":true}));
+        }
         if action != "status" && !d.runs.is_empty() {
             return Err("Stop active tasks before changing the connection.".into());
         }
@@ -99,7 +130,8 @@ pub fn setup(state: &Shared, action: &str, chosen: Option<PathBuf>, runtime: &Pa
     };
     match action {
         "choose" | "auto" => {
-            let Some(path) = chosen.or_else(|| (action == "auto").then(|| default_codex(runtime)))
+            let Some(path) =
+                chosen.or_else(|| (action == "auto").then(|| default_codex(&runtime())))
             else {
                 return Ok(Value::Null);
             };
@@ -133,6 +165,8 @@ pub fn setup(state: &Shared, action: &str, chosen: Option<PathBuf>, runtime: &Pa
     }
     let signed_in = !codex
         || Command::new(text(binary))
+            .env_remove("ION_RECOVERY_CUSTODY")
+            .env_remove("ION_REVIEWED_PROMPT")
             .args(["login", "status"])
             .current_dir(&home)
             .stdin(Stdio::null())
@@ -141,10 +175,15 @@ pub fn setup(state: &Shared, action: &str, chosen: Option<PathBuf>, runtime: &Pa
             .status()
             .map_err(|e| e.to_string())?
             .success();
-    let catalog = if signed_in {
-        models(&ion_acp::catalog(&c)?)
+    #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+    let check_account = state.lock().unwrap().has_memory();
+    #[cfg(not(any(debug_assertions, all(unix, feature = "v3-package"))))]
+    let check_account = false;
+    let (catalog, _account) = if signed_in {
+        let (catalog, account) = ion_acp::catalog_with_account(&c, check_account)?;
+        (models(&catalog), account)
     } else {
-        json!([])
+        (json!([]), None)
     };
     let display = json!({"executable":binary,"version":if codex{"· ACP"}else{"· Custom ACP"},"custom":c["custom"],"signedIn":signed_in,"requiresOpenaiAuth":codex,"models":catalog});
     let mut d = state.lock().unwrap();
@@ -152,7 +191,7 @@ pub fn setup(state: &Shared, action: &str, chosen: Option<PathBuf>, runtime: &Pa
         if !d.runs.is_empty() {
             return Err("A turn is running.".into());
         }
-        let settings = home.join("v2/connection.json");
+        let settings = settings_path(&home);
         if action == "choose" {
             let tmp = settings.with_extension("tmp");
             fs::write(&tmp, json!({"codexPath":binary}).to_string())
@@ -166,6 +205,10 @@ pub fn setup(state: &Shared, action: &str, chosen: Option<PathBuf>, runtime: &Pa
         d.full.clear();
     }
     d.connection = c;
+    #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+    {
+        d.memory_account = _account;
+    }
     d.models = catalog;
     Ok(display)
 }

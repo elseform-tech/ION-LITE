@@ -1692,6 +1692,7 @@ dependencies = [
 name = "ion-lite"
 version = "0.2.0-alpha.4"
 dependencies = [
+ "cc",
  "ion-acp",
  "ion-core",
  "ion-mcp",
@@ -1721,7 +1722,9 @@ dependencies = [
 name = "ion-storage"
 version = "0.1.0"
 dependencies = [
+ "ion-core",
  "rusqlite",
+ "rustix",
  "serde_json",
  "sha2 0.10.9",
 ]

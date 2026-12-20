@@ -8,7 +8,7 @@
 
 Session startup and resume must apply the read-only override even under Full access. A coordinating Chief stays read-only. A solo Chief can edit with delegation disabled. Registered checks run read-only without network access even for a Full access task.
 
-Before launch, Rust resolves the canonical project and workspace, task, turn, assignment, role, access mode, connection and permitted operations. Bind that snapshot in memory to a fresh session generation. On resume, recompute permissions and replace the old binding. A saved session ID, role description or report cannot restore authority.
+Before launch, Rust resolves the canonical project and workspace, task, turn, assignment, role, access mode, connection and permitted operations. Bind that snapshot in memory to a fresh session generation. On resume, recompute permissions and replace the old binding. A saved session ID, role description or report cannot restore authority. Under the [SQLite v3 design](data-model.md), revalidate the current ACP binding in `sessions`, recreate restrictions and allow one live writer per provider session. Never persist router, peer, temporary or independent reviewer sessions.
 
 ```mermaid
 flowchart TD
@@ -18,8 +18,11 @@ flowchart TD
     D --> E[Built-in MCP call]
     D --> F[Native runtime action]
     E --> G{Caller, operation and scope valid?}
-    G -->|Yes| H[Rust runs permitted operation]
+    G -->|Yes| H[Check authenticated operation identity and receipt]
     G -->|No| I[Deny and record reason]
+    H -->|New| K[Commit admission before launch]
+    H -->|Known| L[Return authorized result]
+    H -->|Conflict or uncertain| M[Stop and report]
     F --> J[Runtime enforces filesystem and network policy]
 ```
 
@@ -54,13 +57,19 @@ sequenceDiagram
     end
 ```
 
-Reject incomplete or unsupported requests before prompting. A changed action needs a fresh decision. Discard replies after resolution. A lost acknowledgement leaves execution uncertain, so never retry automatically. Persist only minimal decision metadata in SQLite. Keep exact payloads, credentials and reusable grants out of logs and history.
+Reject incomplete or unsupported requests before prompting. A changed action needs a fresh decision. Discard replies after resolution. If the acknowledgement is lost, check for a committed outcome. If the effect remains uncertain, stop for inspection. Append minimal decision and outcome events to `turn_events` with actor, scope and time. A decision event never authorizes execution. Keep exact payloads, credentials and reusable grants out of logs and history.
 
 **Acceptance check.** Replace a patch while the prompt is open. The old Allow once must authorize neither patch. Repeat with cancellation and duplicate replies. Only one unchanged, live request may receive one positive response.
 
+## Retry without repeating effects
+
+- For a lost send reply, check `submissions` by project and original client operation ID. Return assigned IDs only for an authorized matching digest. Reject changed intent and never admit a new send with an obsolete epoch.
+- Authenticate before looking up `operations` by turn, assignment-derived principal and logical ID. Reject a changed tool or argument digest. Commit dispatch, jobs and dependencies together before launch. Return a committed sanitized result or immutable references only to the authorized caller. An in-flight duplicate cannot launch again.
+- A lost reply after commit permits receipt lookup. An uncertain effect stays `unknown` pending inspection. A legacy success flag cannot reconstruct a reply. Never repeat an effect on save retry or restart. Recovery requires recorded reconciliation, fresh authorization and a new operation linked by `recovery_of` to an earlier attempt in the same task. Allow one direct successor per attempt.
+
 ## Integrate private edits and recover from failure
 
-Parallel editing admits two to six independent authors With approval. Copy preparation checks up to 16 declared paths per author, rejects case-insensitive overlap and creates separate copies of one baseline. Preserve the 32 MiB and 1,024-entry limits, root Git exclusion and rejection of hidden files, common secrets, links, special files, unsupported names and dependency trees.
+Keep edits serialized until private installation and rollback have passed their safety checks. Once qualified, parallel editing admits two to six independent authors With approval. Copy preparation checks up to 16 declared paths per author, rejects case-insensitive overlap and creates separate copies of one baseline. Preserve the 32 MiB and 1,024-entry limits, root Git exclusion and rejection of hidden files, common secrets, links, special files, unsupported names and dependency trees.
 
 Rust owns the writer slot through integration and cleanup. Serialize dependent edits, shared configuration, migrations, unknown or overlapping scopes, Full access and ineligible copies before authors start. A single editor still needs the required permissions. Give each isolated author a fresh, non-escalating workspace with network disabled. Only Rust installs the combined changes.
 

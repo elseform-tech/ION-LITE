@@ -24,6 +24,7 @@
   },
   "bundle": {
     "active": true, "targets": ["app","deb"], "icon": ["../assets/ion.icns","../assets/ion.png"],
-    "resources": ["runtime/"], "macOS": { "minimumSystemVersion":"14.0" }
+    "resources": ["runtime/"], "macOS": { "minimumSystemVersion":"14.0", "entitlements":"Entitlements.plist" },
+    "linux": { "deb": { "depends": ["libportaudio2", "libasound2-plugins", "libatomic1", "libstdc++6"] } }
   }
 }

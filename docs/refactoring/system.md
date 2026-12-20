@@ -2,6 +2,8 @@
 
 Ion coordinates work in a project folder. Its Rust core decides who can act and records the result in SQLite. An agent runtime supplies the model session and executes native tools.
 
+**Storage decision.** The current alpha uses six tables. The [approved SQLite v3 design](data-model.md) defines 13. See the [database phases](index.md#database-implementation-phases) for the path to activation.
+
 ## Target system
 
 Ion sends work through ACP. The agent calls back through MCP when it needs an Ion tool.
@@ -12,7 +14,8 @@ flowchart TB
     subgraph Local["On the user's device"]
       UI <-->|"Commands and updates"| Host["Tauri host"]
       Host <--> Core["Rust core · policy and scheduling"]
-      Core <-->|"Transactions"| DB[("SQLite profile")]
+      Core -->|"One Rust writer · atomic commits"| DB[("Local SQLite v3 · 13 tables")]
+      DB -->|"Sidebar, chat pages and evidence"| Core
       Core -->|"ACP · run a turn"| Agent["Agent runtime · Codex first"]
       Agent -->|"MCP · request an Ion tool"| Tools["Built-in MCP server"]
       Tools -->|"Check assignment"| Core
@@ -37,7 +40,17 @@ The desktop can open saved history without contacting a provider. Running a new 
 | Tools exposed to agents | Built-in Model Context Protocol server | Check the calling assignment every time an Ion operation is requested. |
 | History | Local SQLite tables and verified backups | Make admission and operation identity durable, and page large histories. |
 
-The choice of Tauri, Rust, SQLite, ACP and built-in MCP is agreed. The package layout, field names, IPC messages and deployment details are proposals. Runtime compatibility, performance and native visual parity must be measured. External MCP server management, hosting, synchronization and a separate CLI stay outside the initial release.
+The team has accepted Tauri, Rust, SQLite v3, ACP and built-in MCP. External MCP server management, hosting, synchronization and a separate CLI stay outside the initial release.
+
+## Local history and delivery status
+
+The [v3 design](data-model.md) groups 13 tables by responsibility. Five hold profile and navigation data (`profile`, `projects`, `departments`, `members`, `tasks`). Four hold conversations and their identities (`sessions`, `submissions`, `turns`, `turn_events`). Four track execution and verification (`operations`, `jobs`, `job_dependencies`, `evidence`).
+
+The sidebar reads task metadata and latest turn status. Opening a chat fetches the latest ten turns, then pages backward by sequence. Jobs and bounded event pages follow the visible turns. Evidence and long reports load on expansion. A missed update triggers a fresh read of the affected view.
+
+One Rust writer owns the local profile. Start with a DELETE rollback journal, FULL synchronization and verified foreign keys on every connection. Consider WAL only after measuring read contention and testing checkpoints and backups.
+
+The [alpha evidence](progress.md) covers the six-table v2 implementation. V2 remains authoritative until a separate v3 copy passes [migration and recovery checks](migration.md) and activation is authorized. Verify bounded reads with query plans and measure responsiveness on the exact signed packages before release. See [acceptance tests](testing.md).
 
 ## One request from start to finish
 

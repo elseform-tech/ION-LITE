@@ -1,7 +1,10 @@
+import { customize } from './customize.js'
+import { dictation } from './dictation.js'
+import { showMemory } from './memory.js'
 import { connect, ready, selectModel, botSettings, effortLabel } from './controls.js'
 import { renderActivity } from './activity.js'
 import { renderRequest } from './requests.js'
-import { mentions } from './mentions.js'
+import { mentions, recipientChip } from './mentions.js'
 import icons from './icons.js'
 import { avatar } from './bots.js'
 import { renderResponse } from './response.js'
@@ -15,7 +18,9 @@ const button = (action, label, name) => `<button type="button" aria-label="${lab
 const chief = { id: 'chief', name: 'Ion', kind: 'chief' }
 const kinds = ['engineering', 'design', 'research', 'qa']
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon)
-$('#logo').innerHTML = avatar('chief')
+const profile = customize(() => showPanel())
+const voice = dictation(input,notice)
+window.addEventListener('pagehide', voice.cancel)
 const launch = $('#launch')
 launch.querySelector('.constellation').innerHTML =
   '<div class="launch-track">' + kinds.map(kind => '<div>' + avatar(kind) + '</div>').join('') +
@@ -29,11 +34,14 @@ $('main').inert = $('#sidebar').inert = true
 // Slow or disconnected providers must never block access to saved history.
 setTimeout(reveal, 1600)
 const drafts = new Map()
+const admissions = new Map()
+const skipMemory = new Set()
 let projects = [], project, task, tag, pending, mode = 'approval'
 const modes = { approval:['shield-check','With approval'], full:['lock-open','Full access'] }
 const working = t => t?.turns.at(-1)?.status === 'working'
 const running = () => project.tasks.find(working)
-const key = () => project.id + (task?.id || '')
+let emptyStart = false
+const key = () => JSON.stringify([project.id, task?.id, emptyStart])
 const taskRow = t => `<button class="task ${t === task ? 'selected' : ''}" data-task="${t.id}" title="${esc(t.title)}">${t.archived ? icon('archive') : ''}<span>${esc(t.title)}</span>${working(t) ? '<i class="pulse" aria-label="Working"></i>' : ''}</button>`
 function notice(text = '') { $('#notice').textContent = text }
 function replace(el, html) {
@@ -45,6 +53,32 @@ function replace(el, html) {
 
 function post(action, data = {}) {
   return window.ionDesktop.post(action, { project: project?.id, ...data })
+}
+
+// Full snapshots carry summaries and, for the live chat, a fresh tail.
+function retainHistory(next) {
+  if (next.moreActive == null) return
+  const previous = projects.find(p => p.id === next.id && p.admissionEpoch === next.admissionEpoch)
+  if (!previous) return
+  const saved = new Map(previous.tasks.map(t => [t.id,t]))
+  next.tasks = next.tasks.map(t => {
+    const old = saved.get(t.id)
+    if (!old || !t.hasHistory) return t
+    if (!t.searchOnly) delete old.searchOnly
+    if (!t.turns.length) return Object.assign(old,t,{turns:old.turns,before:old.before})
+    const start = old.turns.findIndex(turn => turn.id === t.turns[0].id)
+    // Completed turns can already contain extra activity pages and open reports.
+    if (start >= 0) t.turns = t.turns.map((turn,i) => {
+      const prior = old.turns[start+i]
+      return prior?.id === turn.id && !prior.unsaved && !turn.unsaved &&
+        prior.status !== 'working' && 'activityAfter' in prior ? prior : turn
+    })
+    if (start > 0) {
+      t.turns = old.turns.slice(0,start).concat(t.turns)
+      t.before = old.before
+    }
+    return Object.assign(old,t)
+  })
 }
 
 let serial = 0
@@ -64,9 +98,15 @@ async function sync(select) {
       turns[turns.length-1] = update.turn
       match.request = update.request
     }
-  } else projects = list
+  } else {
+    list.forEach(retainHistory)
+    projects = list
+  }
   tag = r.headers.get('etag')
-  $('#saveError').textContent = r.headers.get('X-Ion-Save-Error') || ''
+  const saveError = r.headers.get('X-Ion-Save-Error') || ''
+  if ($('#saveError').textContent !== saveError) $('#saveError').textContent = saveError
+  // The rejected command and its snapshot can arrive in either order.
+  if (saveError && $('#notice').textContent === saveError) notice()
   if (!projects.length) {
     document.body.classList.add('first-run')
     $('#welcome h1').textContent = 'Ion'
@@ -86,48 +126,89 @@ async function sync(select) {
 const departments = () => project?.departments || []
 const members = id => project.bots.filter(bot => bot.departmentId === id)
 const picker = mentions(input, () => [
-  ...(project?.bots || []),
   ...departments().map(d => ({ id:d.id, name:d.name, role:d.description, count:members(d.id).length })),
+  ...(project?.bots || []),
 ], notice)
 
-function choose(id, taskId) {
+function choose(id, taskId, startEmpty = false) {
+  voice.cancel()
   picker.close()
   if (task && task.id !== taskId && messages.taskId === task.id) {
-    const open = [...messages.querySelectorAll('details[open]')]
+    const open = [...messages.querySelectorAll('details[open]')].filter(el => !el.closest('.activity-group'))
     chatViews.set(task.id, {
       top:thread.scrollTop, start:messages.start,
       open:new Set(open.map(disclosureKey)),
-      reports:new Set(open.map(el=>el.closest('details[id]')?.id).filter(Boolean)),
     })
   }
-  if (project) {
+  if (project && !project.recovery) {
     if (input.value.trim()) drafts.set(key(), { value: input.value, mentions:picker.snapshot(), mode, model:$('#model').value, effort:$('#effort').value })
     else drafts.delete(key())
   }
   dialog.close()
   closeDrawer()
   const previousProject = project
+  if (panel && task?.id !== taskId && panel.id === 'people') showPanel()
   project = projects.find(p => p.id === id) || projects[0]
   localStorage.ionProject = project.id
   task = project.tasks.find(t => t.id === taskId)
+  if (!task && project.recovery === 'read-only') task = project.tasks[0]
   if (previousProject?.id !== project.id || task?.archived || !task) {
     archived = !!task?.archived
-    sidebar(project.tasks.length ? 'recent' : 'people')
+    showPanel()
   }
+  historyRequest = null
   sessionStorage.ionTask = task?.id || ''
-  const draft = drafts.get(key())
-  input.value = draft?.value || ''
+  // Keep a pending New chat draft and its admission separate from this blank composer.
+  emptyStart = false
+  if (startEmpty && (drafts.has(key()) || admissions.has(key()))) emptyStart = true
+  const draft = project.recovery || startEmpty ? null : drafts.get(key())
+  input.value = approvedDraft() || draft?.value || ''
   picker.restore(draft?.mentions)
+  selectDefaults(draft)
+  notice(!project.recovery && task?.legacySession ? 'Imported history · Your next message starts a new session. Include any context you want to share.' : '')
+  render(true)
+  if (needsHistory()) void previousTurns()
+  if (!project.request && !panel && !matchMedia('(max-width:760px)').matches) {
+    if (project.recovery && task) thread.focus({preventScroll:true})
+    else input.focus()
+  }
+}
+
+function needsHistory() {
+  return task?.hasHistory && !task.turns.length
+}
+
+function selectDefaults(draft) {
   const last = task?.turns.at(-1)
   const pins = last?.modelPinned == null ? undefined : {
     model: last.modelPinned ? last.model : '',
     effort: last.effortPinned ? last.effort : '',
   }
-  selectModel(project.id, draft || pins)
-  mode = draft?.mode ?? last?.access ?? 'approval'
-  notice(task?.legacySession ? 'Imported history · Your next message starts a new session. Include any context you want to share.' : '')
-  render(true)
-  if (!project.request && !matchMedia('(max-width:760px)').matches) input.focus()
+  selectModel(project.id, approvedDraft() ? {model:'', effort:''} : draft || pins)
+  mode = draft?.mode ?? (modes[last?.access] ? last.access : 'approval')
+}
+
+function approvedDraft() {
+  return project.recovery === 'approved' && !task && project.approvedPrompt
+}
+
+let retrying
+const saveOwner = () => project.pendingSave ? project : projects.find(p => p.pendingSave)
+$('#retrySave').onclick = async () => {
+  const owner = saveOwner()
+  if (!owner || retrying || project.recovery) return
+  const {task,turn} = owner.pendingSave
+  retrying = turn
+  controls()
+  try {
+    await post('retry-save', {project:owner.id,task,turn})
+  } catch (e) {
+    if (projects.some(p => p.id === owner.id && p.pendingSave?.turn === turn)) failure(e)
+  } finally {
+    try { await sync() } catch (e) { failure(e) }
+    retrying = null
+    controls()
+  }
 }
 
 function controls() {
@@ -149,16 +230,46 @@ function controls() {
   const send = $('#send')
   $('#stop').disabled = !!pending
   send.formNoValidate = !!active
-  $('#model').disabled = $('#effort').disabled = !!active || !ready()
-  send.disabled = !!pending || !!other || (!active && (!ready() || !input.value.trim()))
+  const draft = approvedDraft()
+  const restricted = !!project.recovery
+  const owner = !restricted && saveOwner()
+  const retry = $('#retrySave')
+  retry.hidden = !owner
+  retry.disabled = !!retrying
+  const chat = owner && owner.tasks.find(t => t.id === owner.pendingSave.task)
+  const label = owner ? (retrying === owner.pendingSave.turn ? 'Saving' : 'Unsaved reply') + ' · ' +
+    (owner === project ? '' : owner.name + ' · ') + (chat?.title || 'Chat') : ''
+  if ($('#saveTarget').textContent !== label) $('#saveTarget').textContent = label
+  const allowed = draft && input.value === draft && mode === 'approval' && $('#model').value && $('#effort').value
+  $('#model').disabled = $('#effort').disabled = !!active || needsHistory() || !ready() || (restricted && !draft)
+  const overLimit = input.value.length > input.maxLength
+  send.disabled = !!pending || needsHistory() || !!other || (!active && (overLimit || !!owner || !ready() || !input.value.trim() || (restricted && !allowed)))
   send.classList.toggle('running', active)
-  send.setAttribute('aria-label', active ? 'Stop' : 'Send')
+  send.setAttribute('aria-label', active ? 'Stop task' : 'Send')
   replace(send, active ? icon('player-stop') : icon('arrow-up'))
-  input.placeholder = task ? 'Reply to Ion' : 'Message Ion'
+  input.readOnly = restricted
+  $('#dictate').disabled = !!pending || restricted
+  if (restricted || $('#composer').hidden) voice.cancel()
+  input.placeholder = restricted ? 'Read-only' : (task ? 'Reply to ' : 'Message ') + chief.name
+  input.setAttribute('aria-label','Message ' + chief.name)
+  $('[data-view=customize]').disabled = restricted
+  const status = $('#recoveryStatus')
+  status.hidden = !restricted && !overLimit
+  if (overLimit) replace(status,'Draft kept in full. Split it into messages of up to 32,000 characters before sending.')
+  if (restricted) {
+    const message = draft && !ready() ? 'The approved prompt cannot be sent while the model connection is unavailable.'
+      : draft ? 'Select a model and effort to send the approved prompt once.'
+      : project.recovery === 'approved' ? 'Read-only chat. Choose New chat to send the approved prompt once.'
+      : 'Read-only. Sending and editing are disabled.'
+    replace(status,'Recovered history · ' + message)
+    $('#setup').hidden = true
+    $('#setup').disabled = true
+  }
   replace($('#access'), icon(modes[mode][0]) + modes[mode][1] + icon('chevron-down'))
-  $('#access').disabled = !!active
-  $('[data-action="add"]').disabled = $('[data-action="add-department"]').disabled = !!running()
-  $('#composer [data-action="mention"]').disabled = !project.bots.length && !departments().length
+  $('#access').title = project && skipMemory.has(key()) ? 'Department memory skipped for this request' : 'Task access'
+  $('#access').disabled = restricted || !!active || !!needsHistory()
+  $('[data-action="add"]').disabled = $('[data-action="add-department"]').disabled = restricted || !!running()
+  $('#composer [data-action="mention"]').disabled = restricted || (!project.bots.length && !departments().length)
 }
 
 function botButtons(container, scope, bots, update) {
@@ -187,11 +298,7 @@ function disclosureKey(el) {
 }
 function restoreDisclosures(view) {
   for (const panel of messages.querySelectorAll('details')) {
-    panel.open = view.open.has(disclosureKey(panel))
-    if (panel.job && view.reports.has(panel.id)) {
-      showReport(panel)
-      for (const child of panel.querySelectorAll('details')) child.open = view.open.has(disclosureKey(child))
-    }
+    if (!panel.closest('.activity-group')) panel.open = view.open.has(disclosureKey(panel))
   }
   thread.scrollTop = view.top
 }
@@ -255,7 +362,7 @@ function fitPrompt(bubble) {
     details.innerHTML = `<summary>${icon('chevron-down')}</summary>`
     details.firstElementChild.prepend(text)
     bubble.append(details)
-  } else if (!long && fold) bubble.replaceChildren(text)
+  } else if (!long && fold) fold.replaceWith(text)
 }
 let promptWidth
 new ResizeObserver(([entry]) => {
@@ -265,8 +372,37 @@ new ResizeObserver(([entry]) => {
 }).observe(messages)
 
 const historyBatch = 10
-function previousTurns() {
-  if (!task || !messages.start) return
+let historyRequest
+async function previousTurns() {
+  if (!task || historyRequest) return
+  if (!messages.start) {
+    const selected = task, initial = needsHistory(), before = task.before
+    if (!initial && before == null) return
+    const request = historyRequest = post('history',{task:selected.id,before})
+    older.setAttribute('aria-disabled','true')
+    older.textContent = 'Loading messages…'
+    try {
+      const page = await request
+      if (historyRequest !== request || task !== selected || before !== task.before || initial !== needsHistory()) return
+      task.before = page.before
+      task.turns.unshift(...page.turns)
+      if (initial) {
+        task.hasHistory = !!task.turns.length
+        selectDefaults(drafts.get(key()))
+        return render(true)
+      }
+      messages.start = page.turns.length
+    } catch (e) {
+      if (historyRequest === request && task === selected) failure(e)
+      return
+    } finally {
+      if (historyRequest === request) {
+        historyRequest = null
+        older.removeAttribute('aria-disabled')
+        older.textContent = needsHistory() ? 'Retry loading messages' : 'Earlier messages'
+      }
+    }
+  }
   const anchor = messages.firstElementChild
   const top = anchor.getBoundingClientRect().top
   messages.start = Math.max(0, messages.start - historyBatch)
@@ -274,8 +410,11 @@ function previousTurns() {
   thread.scrollTop += anchor.getBoundingClientRect().top - top
 }
 older.onclick = previousTurns
+let lastScrollTop = 0
 thread.addEventListener('scroll', () => {
-  if (thread.scrollTop < 120 && thread.scrollHeight > thread.clientHeight && !older.hidden) previousTurns()
+  const upward = thread.scrollTop < lastScrollTop
+  lastScrollTop = thread.scrollTop
+  if (upward && thread.scrollTop < 120 && thread.scrollHeight > thread.clientHeight && !older.hidden && !needsHistory()) previousTurns()
 })
 
 function modelName(model) {
@@ -299,6 +438,55 @@ function modelDetails(item, turn) {
   const why = legacy ? 'Turn settings' : 'Why this model and effort?'
   return `<button class="meta" data-action="why" aria-haspopup="dialog" title="${why}" aria-label="${esc(label)} · ${why}">${esc(label)}</button>`
 }
+
+function replyTools(turn) {
+  const model = modelDetails(turn)
+  if (turn.status === 'working') return model
+  const copy = turn.text ? '<button type="button" data-reply-action="copy" aria-label="Copy reply" title="Copy reply">' + icon('copy') + '</button>' : ''
+  const retry = !project.recovery && !turn.unsaved && !turn.effectState && turn.error !== 'account_unverified'
+    ? '<button type="button" data-reply-action="retry" aria-label="Retry" title="Review prompt before sending again">' + icon('rotate-clockwise') + '</button>' : ''
+  return model + copy + retry
+}
+
+messages.addEventListener('click', async event => {
+  const control = event.target.closest('button[data-reply-action]')
+  if (!control) return
+  const turn = control.closest('article').turn
+  if (control.dataset.replyAction === 'copy') {
+    try {
+      await navigator.clipboard.writeText(turn.text)
+    } catch {
+      // Some desktop webviews expose only the synchronous copy command.
+      const copy = e => {
+        e.clipboardData.setData('text/plain',turn.text)
+        e.preventDefault()
+      }
+      document.addEventListener('copy',copy)
+      try {
+        if (!document.execCommand('copy')) return notice('Could not copy the reply.')
+      } finally { document.removeEventListener('copy',copy) }
+    }
+    control.innerHTML = icon('check')
+    control.setAttribute('aria-label','Copied')
+    setTimeout(() => {
+      control.innerHTML = icon('copy')
+      control.setAttribute('aria-label','Copy reply')
+    },1500)
+    return
+  }
+  if (project.recovery || task?.archived || pending || running() || saveOwner() || input.readOnly || input.closest('[hidden]'))
+    return notice('Retry is unavailable in this chat right now.')
+  if (input.value || picker.snapshot().length) {
+    notice('Finish or clear your draft before retrying.')
+    input.focus()
+    return
+  }
+  if (turn.prompt.length > input.maxLength) return notice('This prompt is too long to retry.')
+  input.value = turn.prompt
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+  input.focus()
+  notice('Review the prompt and recipients before sending.')
+})
 
 function explainModel(el) {
   const turn = el.closest('article').turn
@@ -371,13 +559,13 @@ function collaborationStatus(panel, turn, review, request) {
     ? reviewLabels.get(state) : ''
   const label = count ? count + (count === 1 ? ' teammate' : ' teammates') : ''
   const total = actions ? actions + (actions === 1 ? ' action' : ' actions') : ''
-  panel.hidden = !working && !turn.jobs.length && !actions && !turn.exchanges?.length && !panel.querySelector(':scope > .progress').childElementCount && !panel.querySelector('.quality') && !verdict && !turn.dispatchError && !quality?.issue
+  panel.hidden = !turn.activityAfter && !working && !turn.jobs.length && !actions && !turn.exchanges?.length && !panel.querySelector(':scope > .progress').childElementCount && !panel.querySelector('.quality') && !verdict && !turn.dispatchError && !quality?.issue
   const outcome = verdict ? `<strong class="review-state ${incomplete ? 'incomplete' : state}">${verdict}</strong>` : ''
   const seconds = Math.round((turn.endedAt - turn.startedAt) / 1000)
   const duration = seconds >= 0 ? (seconds >= 60 ? Math.floor(seconds/60) + 'm ' : '') + seconds%60 + 's' : ''
   const summary = panel.firstElementChild
   summary.firstElementChild.hidden = !working
-  summary.title = limit && count ? count + ' of ' + limit + ' teammates assigned' : ''
+  summary.children[2].title = limit && count ? count + ' of ' + limit + ' teammates assigned' : ''
   const failed = quality?.checks?.find(c=>c.status !== 'passed')
   const issue = quality?.issue || (!finding && incomplete && failed && failed.name)
   const issues = [...new Set([finding,issue,turn.dispatchError].filter(text => text && text !== turn.error))]
@@ -385,7 +573,7 @@ function collaborationStatus(panel, turn, review, request) {
   summary.classList.toggle('starting', waiting)
   const headline = ['Activity',label,total,working && request && 'Needs input',current,
     waiting && (turn.startedAt ? 'Waiting for first reply' : 'Choosing a model')].filter(Boolean).map(esc)
-  replace(summary.children[1], [...headline,outcome,duration].filter(Boolean).join(' · ') +
+  replace(summary.children[2], [...headline,outcome,duration].filter(Boolean).join(' · ') +
     issues.map(text => `<small class="error">${esc(text)}</small>`).join(''))
 }
 
@@ -466,32 +654,83 @@ function showReport(details) {
 const teamStatus = [
   ['Idle', 'M20.7 14.2A9 9 0 0 1 9.8 3.3a9 9 0 1 0 10.9 10.9Z'],
   ['Queued', 'M5 3h14M5 21h14M7 3v3c0 3 3 4 5 6s5 3 5 6v3M17 3v3c0 3-3 4-5 6s-5 3-5 6v3'],
-  ['Working', 'M12 3a9 9 0 1 1-9 9'],
+  ['Working', 'M12 3a9 9 0 0 1 9 9'],
   ['Waiting', 'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18ZM12 7.5v5M12 16.4v.1'],
-].map(([label,path]) => `<svg class="team-status" role="img" aria-label="${label}" data-status="${label}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`)
-let expanded, archived = false
-function sidebar(view) {
-  $('[data-action=search]').setAttribute('aria-label',view === 'recent' ? 'Search chats' : 'Search team')
-  for (const button of document.querySelectorAll('#views button')) {
-    const active = button.dataset.view === view
-    button.setAttribute('aria-pressed',String(active))
-    $('#' + button.dataset.view).hidden = !active
+].map(([label,path]) => `<svg class="team-status" role="img" aria-label="${label}" data-status="${label}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${label === 'Working' ? '<circle cx="12" cy="12" r="9" opacity=".22"/>' : ''}<path d="${path}"/></svg>`)
+const groupVisibility = new Map()
+let archived = false
+const narrowPanel = matchMedia('(max-width:1090px)')
+let panel
+function panelLayout() {
+  const overlay = !!panel && (narrowPanel.matches || panel.classList.contains('expanded'))
+  $('#panel-shade').hidden = !overlay
+  $('main').inert = overlay || document.body.classList.contains('drawer')
+  $('#sidebar').inert = overlay
+  if (overlay && !panel.contains(document.activeElement)) panel.querySelector('button').focus()
+}
+narrowPanel.addEventListener('change', () => { if (panel) panelLayout() })
+function showPanel(view) {
+  if (view) voice.cancel()
+  const prior = panel
+  if (!view && !prior) return
+  const bottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 4
+  if (prior) {
+    if (prior.id === 'customize') profile.cancel()
+    prior.hidden = true
+    prior.classList.remove('expanded')
+    $('[data-view=' + prior.id + ']').setAttribute('aria-expanded','false')
+  }
+  panel = view ? $('#' + view) : null
+  if (panel) {
+    closeDrawer()
+    if (view === 'customize') profile.open()
+    else {
+      const expand = $('[data-action=expand-team]')
+      expand.setAttribute('aria-pressed','false')
+      expand.title = 'Expand Team'
+      expand.setAttribute('aria-label',expand.title)
+      renderTeam(running()?.turns.at(-1))
+    }
+    panel.hidden = false
+    $('[data-view=' + view + ']').setAttribute('aria-expanded','true')
+  }
+  panelLayout()
+  if (bottom) thread.scrollTop = thread.scrollHeight
+  if (panel) panel.querySelector('[data-action=close-panel]').focus({preventScroll:true})
+  else {
+    chief.name = profile.current().name
+    updateMascot(running()?.turns.at(-1))
+    controls()
+    $('[data-view=' + prior.id + ']').focus({preventScroll:true})
   }
 }
 
 function renderChats() {
   const list = $('#tasks')
-  const rows = chats => chats.map(t => `<div class="chat">${taskRow(t)}<button data-manage="${t.id}" aria-label="Manage ${esc(t.title)}">${icon('dots')}</button></div>`).join('')
+  const rows = chats => chats.map(t => `<div class="chat">${taskRow(t)}<button ${project.recovery ? 'disabled ' : ''}data-manage="${t.id}" aria-label="Manage ${esc(t.title)}">${icon('dots')}</button></div>`).join('')
   const pinned = [], recent = []
   for (const t of project.tasks) if (!!t.archived === archived) (t.pinned ? pinned : recent).push(t)
+  const more = (archived ? project.moreArchived : project.moreActive)
+    ? '<button data-action="more-chats">Load more ' + (archived ? 'archived ' : '') + 'chats</button>' : ''
   const focus = list.contains(document.activeElement) && document.activeElement.dataset
+  const today = new Date()
+  today.setHours(0,0,0,0)
+  const yesterday = new Date(today)
+  yesterday.setDate(today.getDate()-1)
+  const groups = {Today:[], Yesterday:[], Earlier:[]}
+  for (const t of recent) {
+    const at = t.turns.at(-1)?.at ?? t.lastActivityAt
+    groups[at >= today ? 'Today' : at >= yesterday ? 'Yesterday' : 'Earlier'].push(t)
+  }
+  const dated = Object.entries(groups).map(([label,chats]) =>
+    chats.length ? '<h2>' + label + '</h2>' + rows(chats) : '').join('')
   replace(list, (pinned.length ? '<h2>Pinned</h2>' + rows(pinned) : '') +
-    (archived ? '<h2>Archived</h2>' : pinned.length && recent.length ? '<h2>Recent</h2>' : '') + rows(recent))
+    (archived ? '<h2>Archived</h2>' + rows(recent) : dated) + more)
   if (focus) {
     const [key,value] = Object.entries(focus)[0]
     list.querySelector(`[data-${key}="${CSS.escape(value)}"]`)?.focus({preventScroll:true})
   }
-  $('#archive').hidden = !archived && !project.tasks.some(t => t.archived)
+  $('#archive').hidden = !archived && !project.moreArchived && !project.tasks.some(t => t.archived)
   replace($('#archive'), archived ? icon('chevron-down') + 'All chats' : icon('archive') + 'Archived')
 }
 
@@ -503,20 +742,53 @@ function teamRoster(turn) {
   return {groups, roster:[...project.bots,...temps], groupKey}
 }
 
+// Department attribution is a snapshot of the assignment, not today's roster.
+function departmentProgress(turn) {
+  const jobs = turn?.jobs || []
+  const details = new Map()
+  for (const job of jobs) {
+    const dependencies = (Array.isArray(job.dependsOn) ? job.dependsOn : []).map(id =>
+      jobs.find(j => j.operationId === job.operationId && j.botId === id))
+    const waiting = dependencies.filter(j => j?.status !== 'done')
+    const blocked = job.status === 'queued' && waiting.length > 0 ||
+      job.status === 'working' && turn.exchanges?.some(e => e.job === job.id && e.kind === 'help' && e.status === 'pending')
+    let state = job.status
+    if (blocked || state === 'waiting' || state === 'blocked') state = 'blocked'
+    else if (state === 'working' && job.review) state = 'reviewing'
+    else if (state === 'done' && job.review) {
+      if (job.superseded) state = 'superseded'
+      else if (job.reviewState === 'pass') state = job.stage ? 'stage verified' : 'review passed'
+      else state = job.reviewState === 'changes' ? 'needs changes' : 'unverified'
+    } else if (!['working','queued','done','failed','skipped','stopped','staged'].includes(state)) state = 'unknown'
+    const names = (job.status === 'queued' ? waiting : dependencies).map(j => j?.name || 'missing task')
+    const dependency = names.length ? (job.status === 'queued' ? 'Waiting for ' : 'Depends on ') + names.join(', ') : ''
+    details.set(job,{state,dependency})
+  }
+  return details
+}
+
 function renderTeam(turn) {
   const team = $('#team')
+  const chat = turn ? running() : task
+  const latest = turn || chat?.turns.at(-1)
+  const progress = departmentProgress(latest)
   const jobs = turn?.jobs || []
   const { groups, roster, groupKey } = teamRoster(turn)
   const states = new Map()
+  const assignments = new Map()
   for (const j of jobs) {
     const waiting = project.request?.bot === j.name + (j.temporary ? ' (temporary)' : '')
+    if (waiting && j.status === 'working') progress.get(j).state = 'waiting for input'
     const state = (j.status === 'working' || isConsulting(turn,j)) ? (waiting ? 3 : 2) : j.status === 'queued' ? 1 : 0
-    states.set(j.botId, Math.max(state,states.get(j.botId) || 0))
+    if (state && state >= (states.get(j.botId) || 0)) {
+      assignments.set(j.botId,j)
+      states.set(j.botId,state)
+    }
   }
   states.set(chief.id, !turn ? 0 : project.request ? 3 : 2)
   const live = $('#live-team')
-  live.hidden = !turn
-  if (turn) {
+  if (live) live.hidden = !turn
+  if (turn && live) {
     const busy = jobs.filter(j => j.status === 'working' || isConsulting(turn,j))
     const first = busy.find(j => states.get(j.botId) === 3) || busy[0]
     const shared = !project.request && busy.length > 1
@@ -528,29 +800,86 @@ function renderTeam(turn) {
       `<span>${esc(caption)}${location ? '<small>' + esc(location) + '</small>' : ''}</span>` +
       teamStatus[states.get(chief.id)])
   }
+  const statusOf = b => states.get(b.botId || b.id) || 0
+  const people = assignments.size && !project.request ? roster : [chief,...roster]
+  // Only show past work from this turn. Never replace a live job with a later queued or finished one.
+  for (const job of latest?.jobs || []) {
+    if (!states.has(job.botId)) assignments.set(job.botId,job)
+  }
+  const counts = [0,0,0,0]
+  for (const b of people) counts[statusOf(b)]++
+  const summary = ['idle','queued','working','waiting']
+    .map((label,i) => counts[i] ? counts[i] + ' ' + label : '').filter(Boolean).reverse().join(' · ')
+  const summaryLabel = $('#team-summary')
+  if (summaryLabel && summaryLabel.textContent !== summary) summaryLabel.textContent = summary
   const name = (entry,temporary) => `<span title="${esc(entry.name)}">${esc(entry.name)}${temporary ? '<small class="temporary">Temporary</small>' : ''}</span>`
+  const detail = (job,status) => {
+    if (!status) return ''
+    if (status === 3) return 'Waiting for input'
+    if (status === 1) return 'Queued'
+    if (!job) return chat?.title || 'Working'
+    if (isConsulting(turn,job)) return 'Consulting'
+    if (job.review) return 'Reviewing changes'
+    if (job.editFiles?.length) return 'Editing files'
+    return 'Working'
+  }
+  const taskLink = (job,label,owner) => {
+    const preview = job.prompt?.trim().slice(0,240).replace(/\s+/g,' ') || 'Open report'
+    return `<button class="team-task" data-report="${esc(job.id)}" data-chat="${esc(chat.id)}"
+      aria-label="Open ${esc(job.name)} report · ${esc(label)} · ${esc(preview)}"><span>${owner ? esc(owner)+' · ' : ''}${esc(preview)}</span>${icon('chevron-down')}</button>`
+  }
   const person = b => {
-    const status = states.get(b.botId || b.id) || 0
+    const status = statusOf(b)
     const attr = b.temporary ? `data-live-report="${esc(b.id)}"` : `data-bot="${esc(b.id)}"`
-    return `<button class="bot" ${attr}>${face(b.kind,['sleeping','idle','working','waiting'][status])}${name(b,b.temporary && !b.department)}${teamStatus[status]}</button>`
+    const assigned = assignments.get(b.botId || b.id)
+    const priorGroup = assigned?.department?.id || assigned?.departmentId
+    const job = priorGroup && priorGroup !== groupOf(b) && groups.some(d => d.id === priorGroup) ? null : assigned
+    const info = progress.get(job)
+    const subtitle = status === 3 ? 'Waiting for input' : info?.dependency || (info?.state === 'blocked' ? 'Blocked' : detail(job,status))
+    const row = `<button class="bot" ${attr} data-kind="${esc(b.kind)}">${face(b.kind,['sleeping','idle','working','waiting'][status])}<span class="team-person">${name(b,b.temporary && !b.department)}${subtitle ? '<small>' + esc(subtitle) + '</small>' : ''}</span>${teamStatus[status]}</button>`
+    if (!job) return row
+    return row + taskLink(job,info.state,status ? '' : 'Last task · '+info.state)
   }
   const groupOf = b => b.temporary ? b.department?.id : b.departmentId
-  const loose = roster.filter(b => !groups.some(d => d.id === groupOf(b)))
-  const html = person(chief) + loose.map(person).join('') + groups.map(d => {
-    const people = roster.filter(b => groupOf(b) === d.id)
-    const status = Math.max(0,...people.map(b => states.get(b.botId || b.id) || 0))
-    const key = groupKey(d), open = expanded === key
-    const cluster = people.length ? people.slice(0,3).map(b => avatar(b.kind)).join('') : icon('folder')
-    return `<div class="department"><div>
-      <button data-group="${esc(key)}" aria-expanded="${open}" aria-description="${people.length} members"><i class="cluster" aria-hidden="true">${open ? icon('chevron-down') : cluster}</i>${name(d,d.temporary)}${teamStatus[status]}</button>
-      ${!open ? '' : `<button data-department="${esc(d.id)}" aria-label="${turn ? 'Model settings for' : 'Edit'} ${esc(d.name)} department">${icon('edit')}</button>`}
-    </div><div ${open ? '' : 'hidden'}>${people.map(person).join('')}</div></div>`
-  }).join('')
+  const working = [], idle = []
+  for (const b of people) {
+    if (!groups.some(d => d.id === groupOf(b))) (statusOf(b) ? working : idle).push(person(b))
+  }
+  for (const d of groups) {
+    const members = roster.filter(b => groupOf(b) === d.id)
+    const tasks = (latest?.jobs || []).filter(j => (j.department?.id || j.departmentId) === d.id)
+    const totals = new Map()
+    const extra = []
+    for (const job of tasks) {
+      const {state,dependency} = progress.get(job)
+      totals.set(state,(totals.get(state) || 0)+1)
+      if (!members.some(b => assignments.get(b.botId || b.id) === job))
+        extra.push(taskLink(job,state,[job.name,state,dependency].filter(Boolean).join(' · ')))
+    }
+    const counts = [...totals].map(([label,n]) => n+' '+label).join(' · ')
+    const monitor = counts ? `<small class="department-progress">${esc(counts)}</small>` : ''
+    const memory = !d.temporary && !project.recovery && project.departmentMemory != null ?
+      `<button data-memory-department="${esc(d.id)}" aria-label="Memory for ${esc(d.name)}" title="Department memory">Memory</button>` : ''
+    const active = members.some(statusOf)
+    const key = groupKey(d), open = groupVisibility.get(key) ?? active
+    const cluster = members.slice(0,3).map(b => avatar(b.kind,'done')).join('') || icon('folder')
+    const rows = active ? working : idle
+    rows.push(`<div class="department"><div>
+      <button data-group="${esc(key)}" aria-expanded="${open}" aria-description="Department · ${members.length} members"><i class="cluster" aria-hidden="true">${cluster}</i><span class="department-name">${name(d,d.temporary)}${monitor}</span><small class="member-count" aria-hidden="true">${members.length}</small>${icon('chevron-down')}</button>
+      ${memory}
+      <button data-department="${esc(d.id)}" aria-label="${turn ? 'Settings for' : 'Edit'} ${esc(d.name)} department">${icon('edit')}</button>
+    </div><div ${open ? '' : 'hidden'}>${extra.join('')}${members.map(person).join('')}</div></div>`)
+  }
+  const section = (label,rows) => rows.length ? '<h2>' + label + '</h2>' + rows.join('') : ''
+  const unknown = latest?.effectState === 'pending' || latest?.effectState === 'retained'
+  const html = (unknown ? '<p class="team-unknown">Last turn · Effect outcome unknown</p>' : '') +
+    section('Working',working) + section('Idle',idle)
   if (team.source === html) return
   const focus = team.contains(document.activeElement) && document.activeElement.dataset
   // Keep the arc in phase when roster changes replace the sidebar nodes.
   team.style.setProperty('--arc-delay', '-' + (performance.now() % 1000) + 'ms')
   replace(team,html)
+  if (project.recovery) for (const button of team.querySelectorAll('[data-bot],[data-department]')) button.disabled = true
   if (focus) {
     const [key,value] = Object.entries(focus)[0]
     const button = [...team.querySelectorAll('button')].find(el => el.dataset[key] === value)
@@ -558,8 +887,60 @@ function renderTeam(turn) {
   }
 }
 
+function updateMascot(turn) {
+  const mood = project.request ? 'waiting' : turn ? 'working' : 'done'
+  const mascot = $('#mascot')
+  if (mascot.dataset.mood !== mood) {
+    mascot.dataset.mood = mood
+    mascot.innerHTML = avatar('chief',mood)
+  }
+  const name = $('#ion-name')
+  const label = chief.name === 'Ion' ? 'ion' : chief.name
+  if (name.textContent !== label) {
+    name.textContent = label
+    name.title = label
+    name.classList.toggle('long',label.length > 6)
+  }
+  mascot.setAttribute('aria-label',chief.name + (turn ? project.request ? ' · Needs input' : ' · Working' : ''))
+}
+
+function liftIon(from, start) {
+  if (still.matches || document.documentElement.hasAttribute('data-static')) return
+  const mascot = $('#mascot')
+  const composer = $('#composer')
+  const to = mascot.querySelector('svg > .chief-body').getBoundingClientRect()
+  const end = composer.getBoundingClientRect()
+  if (!from.width || !to.width || !start.width || !end.width) return
+  const x = from.left + from.width / 2 - to.left - to.width / 2
+  const y = from.top + from.height / 2 - to.top - to.height / 2
+  const shrink = start.height - end.height
+  const height = shrink > 1 && input.getBoundingClientRect().height
+  const timing = {duration:440, easing:'cubic-bezier(.35,.03,.18,1)'}
+  const rise = mascot.animate([
+    {transform:`translate(${x}px,${y}px) scale(${from.width / to.width})`},
+    {transform:'none'}
+  ], timing)
+  // Anchor the tools to the original bottom edge while a multiline draft shrinks.
+  const motion = [rise, composer.animate([
+    {transform:`translateY(${start.bottom - end.bottom}px)`},
+    {transform:'none'}
+  ], timing)]
+  if (height) motion.push(input.animate([{height:height + shrink + 'px'}, {height:height + 'px'}], timing))
+  for (const el of document.querySelectorAll('#views button, #mascot .thought')) {
+    motion.push(el.animate([{opacity:0},{opacity:1}], {delay:210, duration:180, fill:'backwards'}))
+  }
+  const listeners = new AbortController()
+  const cancel = () => motion.forEach(animation => animation.cancel())
+  for (const type of ['pointerdown','keydown','input']) {
+    document.addEventListener(type, cancel, {capture:true, signal:listeners.signal})
+  }
+  still.addEventListener('change', cancel, {signal:listeners.signal})
+  rise.onfinish = rise.oncancel = () => listeners.abort()
+}
+
 function render(reset = false, prepend = false) {
   picker.refresh()
+  chief.name = profile.current().name
   document.title = (task?.title || project.name) + ' · Ion'
   $('main').classList.toggle('empty', !task)
   const turn = running()?.turns.at(-1)
@@ -578,8 +959,6 @@ function render(reset = false, prepend = false) {
   const handoffs = $('#handoffs')
   if (!participants.length) handoffs.replaceChildren()
   else {
-    if (!handoffs.firstChild) handoffs.innerHTML = '<span class="face"></span>'
-    replace(handoffs.firstChild, avatar('chief', current.status))
     botButtons(handoffs, current.id, participants, (button, job) => {
       button.dataset.report = job.id
       button.className = isConsulting(current,job) ? 'working' : job.status
@@ -588,9 +967,15 @@ function render(reset = false, prepend = false) {
     })
   }
   replace($('#project'), icon('folder') + `<span>${esc(project.name)}</span>` + icon('chevron-down'))
+  updateMascot(turn)
   renderTeam(turn)
   renderChats()
   if (!task) {
+    if (messages.taskId) {
+      sticky.disconnect()
+      messages.replaceChildren()
+      messages.taskId = null
+    }
     replace($('#orbit'), `<div class="track"></div><div class="track inner"></div>
       <div class="planet">${avatar('chief')}</div>` + project.bots.slice(0,4).map(b =>
       `<button class="moon" data-mention="${b.id}" data-name="${esc(b.name)}" aria-label="Mention ${esc(b.name)}">${avatar(b.kind)}</button>`).join('') +
@@ -601,32 +986,49 @@ function render(reset = false, prepend = false) {
       const box = el.getBoundingClientRect()
       return box.bottom > bounds.top && box.top < bounds.bottom
     })
-    const bottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 70
+    const bottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 4
     const view = reset && chatViews.get(task.id)
     if (messages.taskId !== task.id) {
       sticky.disconnect()
       messages.replaceChildren()
       messages.taskId = task.id
+      lastScrollTop = 0
       messages.start = view?.start ?? Math.max(0,task.turns.length - historyBatch)
     }
-    older.hidden = !messages.start
+    older.hidden = !messages.start && task.before == null && !needsHistory()
+    older.setAttribute('aria-disabled',String(!!historyRequest))
+    older.textContent = historyRequest ? 'Loading messages…' : 'Earlier messages'
     for (let i = messages.start; i < task.turns.length; i++) {
       const t = task.turns[i]
       let article = messages.children[i - messages.start]
       if (!article || article.turnId !== t.id) {
         const node = document.createElement('article')
         node.turnId = t.id
-        node.innerHTML = `<div class="question"><span class="prompt-text">${esc(t.prompt)}</span></div><div class="author"></div><section class="activity-group" aria-label="Activity"><details class="collaboration"><summary><i class="pulse"></i><div role="status"></div>${icon('chevron-down')}</summary><div class="progress"></div><div></div><details class="team-conversations" hidden><summary></summary></details></details></section><div class="reply"></div>`
+        node.innerHTML = `<div class="question"><span class="prompt-text">${esc(t.prompt)}</span></div><section class="activity-group" aria-label="Activity"><details class="collaboration"><summary><i class="pulse"></i><div class="activity-label">Activity</div><div role="status"></div>${icon('chevron-down')}</summary><div class="progress"></div><div></div><details class="team-conversations" hidden><summary></summary></details></details></section><div class="reply"></div><div class="author"></div>`
+        if (t.mentions?.length || t.departmentMentions?.length) {
+          const chips = document.createElement('div')
+          chips.className = 'recipients'
+          for (const ion of t.mentions || []) chips.append(recipientChip(ion.name, 'ion'))
+          for (const group of t.departmentMentions || []) chips.append(recipientChip(group.name, 'department'))
+          node.firstElementChild.prepend(chips)
+        }
         messages.insertBefore(node,article || null)
         fitPrompt(node.firstElementChild)
         article = node
       }
+      if (article.effectState !== t.effectState) showEffectState(article,t.effectState)
       if (article.complete) continue
-      const author = article.children[1]
+      const author = article.lastElementChild
       article.turn = t
-      const panel = article.children[2].firstElementChild
+      const panel = article.children[1].firstElementChild
+      if (t.activityAfter && !panel.querySelector('[data-action="more-activity"]')) {
+        const more = document.createElement('button')
+        more.dataset.action = 'more-activity'
+        more.textContent = 'Load more activity'
+        panel.firstElementChild.after(more)
+      }
       historyFor(panel,t)
-      replace(author, `${face('chief',t.status)}Ion ${modelDetails(t)}`)
+      replace(author, replyTools(t))
       const latestReview = t.jobs.findLast(j => j.review && j.reviewState)
       if (!deferred && !panel.querySelector(':scope > .quality')) showQuality(panel,t)
       collaborationStatus(panel,t,latestReview,req)
@@ -670,10 +1072,10 @@ function render(reset = false, prepend = false) {
         replace(details.firstElementChild, `${face(j.kind,jobFace(j))}<b>${esc(j.name)}${j.review && j.botId !== 'temp:review' ? " · Review" : ""}${j.temporary ? " · Temporary" : ""}</b>${verdict}<span>${esc(preview)}</span>${modelDetails(j,t)}${outcome ? '' : status}${icon('chevron-down')}`)
         if (focusedModel && !focusedModel.isConnected) details.firstElementChild.querySelector('.meta')?.focus({preventScroll:true})
         if (details.open) showReport(details)
-        details.complete = !deferred && j.status !== 'working' && j.status !== 'queued'
+        details.complete = !deferred && !t.unsaved && j.status !== 'working' && j.status !== 'queued'
       }
       answer(article.querySelector(':scope > .reply'), t)
-      article.complete = !deferred && t.status !== 'working'
+      article.complete = !deferred && !t.unsaved && t.status !== 'working'
     }
     for (const save of messages.querySelectorAll('[data-action="save-department"]')) {
       const group = save.closest('details').job.department
@@ -689,6 +1091,10 @@ function render(reset = false, prepend = false) {
       restoreDisclosures(view)
     } else if (!prepend && (reset || (bottom && !deferred && !reading))) thread.scrollTop = thread.scrollHeight
   }
+  if (project.recovery) {
+    for (const button of document.querySelectorAll('[data-action=new]')) button.disabled = project.recovery !== 'approved'
+    for (const button of document.querySelectorAll('#project,#restore,#orbit button')) button.disabled = true
+  }
   controls()
 }
 
@@ -699,6 +1105,46 @@ document.addEventListener('selectionchange', () => {
     if (task) render()
   }
 })
+
+async function moreActivity(button) {
+  const panel = button.parentElement, turn = panel.closest('article').turn
+  const selected = task, after = turn.activityAfter
+  if (!panel.open || !after || button.getAttribute('aria-disabled') === 'true') return
+  button.setAttribute('aria-disabled','true')
+  button.textContent = 'Loading activity…'
+  try {
+    const page = await post('activity',{task:selected.id,turn:turn.id,after})
+    if (!button.isConnected || task !== selected || turn.activityAfter !== after || !task.turns.includes(turn)) return
+    // Each cursor covers a disjoint range, including job and team events.
+    function append(target,source) {
+      for (const key of ['activity','messages','exchanges']) {
+        if (source[key]?.length) (target[key] ??= []).push(...source[key])
+      }
+    }
+    append(turn,page)
+    for (const row of page.jobs || []) {
+      const job = turn.jobs.find(j => j.id === row.id)
+      if (job) append(job,row)
+    }
+    turn.activityAfter = page.activityAfter
+    historyFor(panel,turn)
+    showTeamRecord(panel,turn)
+    for (const report of panel.querySelectorAll(':scope > details[id][open]')) showReport(report)
+    collaborationStatus(panel,turn,turn.jobs.findLast(j => j.review && j.reviewState))
+    if (!turn.activityAfter) {
+      const anchor = button.nextElementSibling
+      const top = anchor.getBoundingClientRect().top
+      if (button === document.activeElement) panel.firstElementChild.focus({preventScroll:true})
+      button.remove()
+      if (panel.open && top < thread.getBoundingClientRect().top) thread.scrollTop += anchor.getBoundingClientRect().top - top
+    }
+  } catch (e) {
+    if (button.isConnected && task === selected) failure(e)
+  } finally {
+    button.removeAttribute('aria-disabled')
+    button.textContent = 'Load more activity'
+  }
+}
 
 function historyFor(container,item) {
   const progress = container.querySelector(':scope > .progress')
@@ -726,8 +1172,31 @@ function historyFor(container,item) {
   renderActivity(progress.nextElementSibling,item.activity,container.matches('.collaboration') ? 'Ion' : item.name)
 }
 
+function showEffectState(article,state) {
+  article.effectState = state
+  article.querySelector(':scope > [data-effect-state]')?.remove()
+  if (state !== 'pending' && state !== 'retained') return
+  const notice = document.createElement('div')
+  notice.dataset.effectState = state
+  notice.setAttribute('role','status')
+  notice.textContent = state === 'retained' ? 'History retained. Outcome unknown. No retry was launched.'
+    : 'Changes may have been made. Outcome unknown. No automatic retry.'
+  if (state === 'pending') {
+    const inspect = document.createElement('button')
+    inspect.dataset.action = 'inspect-effects'
+    inspect.setAttribute('aria-haspopup','dialog')
+    inspect.textContent = 'Inspect changes'
+    notice.append(inspect)
+  }
+  const label = document.createElement('span')
+  label.textContent = 'Agent report · unverified'
+  notice.append(label)
+  article.querySelector(':scope > .reply').before(notice)
+}
+
 function answer(el, item) {
-  const error = item.status === 'stopped' ? 'Stopped' : item.error
+  const unverified = item.error === 'account_unverified' && item.status === 'failed'
+  const error = unverified ? 'Cannot verify the original ACP account.' : item.status === 'stopped' && !item.unsaved ? 'Stopped' : item.error
   const streaming = item.status === 'working'
   if (el.text === item.text && el.error === error && el.streaming === streaming) return
   const selection = getSelection()
@@ -735,17 +1204,26 @@ function answer(el, item) {
     deferred = true
     return
   }
+  if (el.classList.contains('reply')) el.hidden = !item.text && !error
   el.streaming = streaming
   el.text = item.text
   el.error = error
   const focused = el.contains(document.activeElement) ? document.activeElement.href : null
   const pid = project.id
   el.innerHTML = `<div class="answer"></div>${error ? `<p class="error">${esc(error)}</p>` : ''}`
+  if (unverified && !project.recovery && el.matches('article > .reply')) {
+    const start = document.createElement('button')
+    start.type = 'button'
+    start.dataset.action = 'start-empty'
+    start.textContent = 'Start empty'
+    el.lastElementChild.append(' Open a new chat without sharing this history. ', start)
+  }
   if (item.text) renderResponse(el.firstElementChild,item.text,streaming,pid,path => post('reveal',{ project:pid,path }).catch(failure))
   if (focused) [...el.querySelectorAll('a')].find(a => a.href === focused)?.focus({preventScroll:true})
 }
 
 function modal(title, body) {
+  voice.cancel()
   dialog.innerHTML = `<header><h2 id="modalTitle">${title}</h2>${button('close','Close','x')}</header>${body}<div class="error" role="alert"></div>`
   if (!dialog.open) dialog.showModal()
   dialog.querySelector('input:not([type=radio],[type=checkbox],[type=hidden]),[data-option]')?.focus()
@@ -773,6 +1251,7 @@ function routingEditor(id, department = false, turnId) {
     ${modelFields}
     <p>${scope}${turn ? ' Active calls keep their settings.' : ''}${department ? ' Individual choices take priority.' : ''}</p>
     <footer>${!department && job ? `<button type="button" data-action="open-report" data-job="${esc(job.id)}" data-chat="${esc(running().id)}">Open report</button>` : ''}
+      ${turn && !entry.temporary ? `<button type="button" data-action="view-profile" data-${department ? 'group-id' : 'target'}="${esc(id)}">${department ? 'Description and members' : 'Role and department'}</button>` : ''}
       <button class="primary">Save</button></footer>
   </form>`)
   const form = $('#routingForm')
@@ -805,9 +1284,9 @@ function departmentEditor(group, turn) {
 
 function botEditor(bot) {
   const locked = !!running()
-  modal(bot?.id ? 'Edit bot' : 'Add bot', `<form id="botForm">
+  modal(bot?.id ? 'Edit Ion' : 'Add Ion', `<form id="botForm">
     <fieldset ${locked ? 'disabled' : ''}>
-      <input type="hidden" name="id" value="${bot?.id || ''}">
+      <input type="hidden" name="id" value="${esc(bot?.id || '')}">
       <div class="avatars">${kinds.map(kind => `<label>${face(kind)}<input type="radio" name="kind" value="${kind}" aria-label="${kind}" ${kind === (bot?.kind || kinds[0]) ? 'checked' : ''}></label>`).join('')}</div>
       <label>Name<input name="name" required maxlength="32" value="${esc(bot?.name || '')}"></label>
       <label>Role<textarea rows="4" name="role" required maxlength="2000">${esc(bot?.role || '')}</textarea></label>
@@ -815,7 +1294,7 @@ function botEditor(bot) {
         `<option value="${esc(d.id)}" ${bot?.departmentId === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label>` : ''}
       ${modelFields}
       <label><input type="checkbox" name="reviewer" ${bot?.reviewer ? 'checked' : ''}> Independent reviewer</label>
-      <footer>${bot?.id ? button('remove','Remove bot','trash') : ''}<button class="primary">${bot?.id ? 'Save' : 'Add bot'}</button></footer>
+      <footer>${bot?.id ? button('remove','Remove bot','trash') : ''}<button class="primary">${bot?.id ? 'Save' : 'Add Ion'}</button></footer>
     </fieldset></form>`)
   const form = $('#botForm')
   botSettings(form, bot, () => departments().find(d => d.id === form.elements.departmentId?.value))
@@ -834,9 +1313,71 @@ function mention(id) {
   picker.insert(bot)
 }
 
+function matchesChat(t,q) {
+  return t.title.toLowerCase().includes(q) || t.turns.some(turn =>
+    [turn,...turn.jobs].some(j => [j.prompt,j.text,...(j.messages || []).map(m => m.text)].some(s => s?.toLowerCase().includes(q))))
+}
+
+function searchChats(query,results) {
+  const pid = project.id
+  let timer, revision = 0
+  query.oninput = () => {
+    clearTimeout(timer)
+    const q = query.value.toLowerCase().trim(), request = ++revision
+    const current = () => request === revision && results.isConnected && dialog.open && project.id === pid
+    results.replaceChildren()
+    $('#dialog .error').textContent = ''
+    if (!q || project.moreActive == null) {
+      results.innerHTML = project.tasks.filter(t => matchesChat(t,q)).map(taskRow).join('') || '<p>No matching chats</p>'
+      return
+    }
+    const seen = new Set()
+    async function page(after,button) {
+      if (!current() || button?.disabled) return
+      const focused = button && button === document.activeElement
+      if (button) button.disabled = true
+      else results.textContent = 'Searching…'
+      try {
+        const {tasks,more} = await post('search',{query:q,after})
+        if (!current()) return
+        const cursor = tasks.at(-1)?.id
+        const live = running()
+        if (!after && live && matchesChat(live,q)) tasks.unshift(live)
+        const rows = []
+        for (const t of tasks) if (!seen.has(t.id)) {
+          seen.add(t.id)
+          rows.push(t.id === live?.id ? live : t)
+        }
+        if (!button) results.replaceChildren()
+        button?.remove()
+        const previous = results.lastElementChild
+        results.insertAdjacentHTML('beforeend',rows.map(taskRow).join(''))
+        if (!seen.size) results.textContent = 'No matching chats'
+        if (more) {
+          const next = document.createElement('button')
+          next.dataset.action = 'more-results'
+          next.textContent = 'Load more results'
+          next.onclick = () => page(cursor,next)
+          results.append(next)
+        }
+        if (focused && rows.length && !query.matches(':focus')) previous.nextElementSibling.focus()
+      } catch (e) {
+        if (current()) {
+          if (!button) results.replaceChildren()
+          failure(e)
+        }
+        if (button) button.disabled = false
+      }
+    }
+    timer = setTimeout(page,160)
+  }
+  query.oninput()
+}
+
 async function action(el) {
   const data = el.dataset
-  if (data.view) return sidebar(data.view)
+  if (data.memoryDepartment != null) return showMemory(project,data.memoryDepartment,post,modal,esc)
+  if (data.view) return showPanel(panel?.id === data.view ? null : data.view)
   if (data.manage) {
     const chat = project.tasks.find(t => t.id === data.manage)
     modal('Manage chat', `<form id="chatForm">
@@ -853,17 +1394,22 @@ async function action(el) {
     const { roster, groups, groupKey } = teamRoster(turn)
     const member = roster.find(b => (b.botId || b.id) === data.find)
     const group = member?.department || groups.find(d => d.id === (member?.departmentId || data.find))
-    expanded = group && groupKey(group)
+    if (group) groupVisibility.set(groupKey(group),true)
     renderTeam(turn)
-    const found = member ? $('#team [' + (member.temporary ? 'data-live-report' : 'data-bot') + '="' + CSS.escape(member.id) + '"]') : $('#team [aria-expanded=true]')
+    const found = member ? $('#team [' + (member.temporary ? 'data-live-report' : 'data-bot') + '="' + CSS.escape(member.id) + '"]') : group && $('#team [data-group="' + CSS.escape(groupKey(group)) + '"]')
     found?.focus()
     return
   }
   if (data.group) {
-    expanded = expanded === data.group ? undefined : data.group
+    groupVisibility.set(data.group, el.getAttribute('aria-expanded') !== 'true')
     return renderTeam(running()?.turns.at(-1))
   }
-  if (data.department) return running() ? routingEditor(data.department, true) : departmentEditor(departments().find(d => d.id === data.department))
+  if (data.department) {
+    if (running()) return routingEditor(data.department, true)
+    const group = departments().find(d => d.id === data.department)
+    if (!group) throw Error('This department is no longer available.')
+    return departmentEditor(group)
+  }
   if (data.liveReport) {
     const job = running()?.turns.at(-1).jobs.find(j => j.id === data.liveReport)
     if (job) return routingEditor(job.botId)
@@ -873,6 +1419,7 @@ async function action(el) {
     if (data.chat) {
       dialog.close()
       closeDrawer()
+      showPanel()
       if (data.chat !== task?.id) choose(project.id,data.chat)
     }
     const report = document.getElementById('j' + (data.report || data.job))
@@ -885,23 +1432,43 @@ async function action(el) {
     return
   }
   if (data.task) {
+    const results = el.closest('#results')
+    if (results && project.moreActive != null && !project.tasks.some(t => t.id === data.task)) {
+      const pid = project.id
+      const current = () => dialog.open && el.isConnected && project.id === pid && results.selection === el
+      results.selection = el
+      el.disabled = true
+      try {
+        const row = await post('history',{task:data.task})
+        if (!current()) return
+        if (!project.tasks.some(t => t.id === row.id)) project.tasks.push({...row,searchOnly:true})
+      } catch (e) {
+        if (current()) failure(e)
+        return
+      } finally { el.disabled = false }
+    }
     archived = !!project.tasks.find(t => t.id === data.task)?.archived
-    sidebar('recent')
+    showPanel()
     return choose(project.id, data.task)
   }
   if (data.project) return choose(data.project)
   if (data.mention) return mention(data.mention)
   if (data.bot) {
     if (data.bot === 'chief') {
+      showPanel()
       closeDrawer()
       const active = running()
       if (active) choose(project.id, active.id)
       input.focus()
       return
     }
-    return running() ? routingEditor(data.bot) : botEditor(project.bots.find(b => b.id === data.bot))
+    if (running()) return routingEditor(data.bot)
+    const bot = project.bots.find(b => b.id === data.bot)
+    if (!bot) throw Error('This Ion is no longer available.')
+    return botEditor(bot)
   }
   if (data.access) {
+    if (mode !== data.access) admissions.delete(key())
     mode = data.access
     dialog.close()
     controls()
@@ -909,32 +1476,77 @@ async function action(el) {
     return
   }
   switch (data.action) {
+    case 'inspect-effects': return modal('Inspect changes', `
+      <div class="effect-guide">
+        <p>Stop all workers and close the desktop before inspecting changes.</p>
+        <p>Before capture, run <code>--inspect-effects</code> in an interactive terminal using the separate offline Recovery package or debug desktop. Use the same four inputs as <code>--capture-recovery</code> for this prepared private lab. Select the interrupted dispatch and check the file or confirm its absence.</p>
+        <p>This records only what you observe now. The original outcome stays unknown, even if you retain history. There is no automatic retry.</p>
+      </div>`)
+    case 'more-activity': return moreActivity(el)
+    case 'more-chats': {
+      const pid = project.id, archive = archived
+      const last = () => project.tasks.findLast(t => !t.searchOnly && !!t.archived === archive)?.id
+      const after = last()
+      if (el.getAttribute('aria-disabled') === 'true') return
+      el.setAttribute('aria-disabled','true')
+      try {
+        const page = await post('sidebar',{archived:archive,after})
+        if (project.id !== pid || last() !== after) return
+        // A search result may already have hydrated a row beyond this cursor.
+        const loaded = new Map(project.tasks.filter(t => t.searchOnly).map(t => [t.id,t]))
+        const ids = new Set(page.tasks.map(t => t.id))
+        project.tasks = project.tasks.filter(t => !ids.has(t.id))
+        for (const row of page.tasks) {
+          const saved = loaded.get(row.id)
+          project.tasks.push(saved ? Object.assign(saved,{searchOnly:false}) : row)
+        }
+        project[archive ? 'moreArchived' : 'moreActive'] = page.more
+        if (archived === archive) {
+          const focused = document.activeElement === el
+          renderChats()
+          if (focused && page.tasks.length) $('#tasks').querySelector(`[data-task="${CSS.escape(page.tasks[0].id)}"]`)?.focus()
+        }
+      } finally { el.removeAttribute('aria-disabled') }
+      return
+    }
     case 'archive':
       archived = !archived
       renderChats()
-      $('#recent').scrollTop = 0
+      $('#tasks').scrollTop = 0
       return
     case 'restore':
       await post('chat',{task:task.id,archived:false})
       archived = false
       return sync()
     case 'live-team':
-      expanded = el.group
-      sidebar('people')
-      renderTeam(running()?.turns.at(-1))
+      if (el.group) groupVisibility.set(el.group,true)
+      showPanel('people')
       return $('#team [aria-expanded=true], #team > .bot:has([data-status=Working],[data-status=Waiting]):not([data-bot=chief])')?.scrollIntoView({block:'nearest'})
     case 'toggle': {
-      const narrow = matchMedia('(max-width:760px)').matches
-      document.body.classList.toggle(narrow ? 'drawer' : 'collapsed')
-      const open = document.body.classList.contains('drawer')
-      $('main').inert = open
-      if (open) $('#sidebar button').focus()
+      if (!matchMedia('(max-width:760px)').matches) {
+        document.body.classList.toggle('collapsed')
+        break
+      }
+      if (document.body.classList.contains('drawer')) return closeDrawer()
+      document.body.classList.add('drawer')
+      $('main').inert = true
+      $('#sidebar button').focus()
       break
     }
     case 'why': return explainModel(el)
+    case 'view-profile': {
+      const entry = data.groupId ? departments().find(d => d.id === data.groupId) : project.bots.find(b => b.id === data.target)
+      if (!entry) throw Error('This team member is no longer available.')
+      return data.groupId ? departmentEditor(entry) : botEditor(entry)
+    }
     case 'routing': return routingEditor(data.groupId || data.target, !!data.groupId, data.turn)
     case 'settings': return settings()
     case 'close': return dialog.close()
+    case 'start-empty':
+      if (project.recovery) return
+      choose(project.id, undefined, true)
+      input.focus()
+      return
     case 'new': return choose(project.id)
     case 'save-bot': {
       const { name, kind, role } = el.closest('details').job
@@ -963,51 +1575,77 @@ async function action(el) {
       if (id) await sync([id])
       break
     }
+    case 'close-panel': return showPanel()
+    case 'expand-team': {
+      const expanded = $('#people').classList.toggle('expanded')
+      el.setAttribute('aria-pressed',String(expanded))
+      el.title = expanded ? 'Restore Team' : 'Expand Team'
+      el.setAttribute('aria-label',el.title)
+      panelLayout()
+      return
+    }
+    case 'search-team':
     case 'search': {
-      const team = !$('#people').hidden
+      const team = data.action === 'search-team'
       const label = team ? 'Search team' : 'Search chats'
       modal(label, `<input aria-label="${label}" type="search" id="query"><div id="results"></div>`)
+      if (!team) return searchChats($('#query'),$('#results'))
       $('#query').oninput = () => {
         const q = $('#query').value.toLowerCase().trim()
-        if (team) {
-          const { groups, roster } = teamRoster(running()?.turns.at(-1))
-          $('#results').innerHTML = [...groups,...roster]
-            .filter(b => [b.name,b.role,b.description].some(s => s?.toLowerCase().includes(q)))
-            .map(b => `<button data-find="${esc(b.botId || b.id)}" class="option">${b.kind ? face(b.kind) : icon('folder')}${esc(b.name)}</button>`).join('') || '<p>No matches</p>'
-          return
-        }
-        $('#results').innerHTML = project.tasks.filter(t => t.title.toLowerCase().includes(q) || t.turns.some(turn =>
-          [turn, ...turn.jobs].some(j => [j.prompt,j.text,...(j.messages || []).map(m => m.text)].some(s => s?.toLowerCase().includes(q))))).map(taskRow).join('') || '<p>No matching chats</p>'
+        const { groups, roster } = teamRoster(running()?.turns.at(-1))
+        $('#results').innerHTML = [...groups,...roster]
+          .filter(b => [b.name,b.role,b.description].some(s => s?.toLowerCase().includes(q)))
+          .map(b => `<button data-find="${esc(b.botId || b.id)}" class="option">${b.kind ? face(b.kind) : icon('folder')}${esc(b.name)}</button>`).join('') || '<p>No matches</p>'
       }
       return $('#query').oninput()
     }
     case 'mention': return picker.insert()
-    case 'access': return modal('Task access', Object.entries(modes).map(([value,[i,label]]) =>
-      `<button data-option class="option" data-access="${value}" aria-pressed="${mode === value}">${icon(i)}${label}${mode === value ? icon('check') : ''}</button>`).join(''))
+    case 'access': {
+      const current = key()
+      modal('Task access', Object.entries(modes).map(([value,[i,label]]) =>
+      `<button data-option class="option" data-access="${value}" aria-pressed="${mode === value}">${icon(i)}${label}${mode === value ? icon('check') : ''}</button>`).join('') +
+        (project.departmentMemory ? '<label><input id="skip-memory" type="checkbox"> Skip department memory for this request</label>' : ''))
+      const skip = $('#skip-memory')
+      if (skip) {
+        skip.checked = skipMemory.has(current)
+        skip.onchange = () => {
+          if (skip.checked) skipMemory.add(current)
+          else skipMemory.delete(current)
+          controls()
+        }
+      }
+      return
+    }
   }
 }
 
 function failure(e) {
   if (dialog.open) $('#dialog .error').textContent = e.message
-  else notice(e.message)
+  else if (e.message !== $('#saveError').textContent) notice(e.message)
 }
 document.addEventListener('click', event => {
   const btn = event.target.closest('button')
   if (btn && (project || ['folder','settings','close'].includes(btn.dataset.action))) action(btn).catch(failure)
+  if (event.target === $('#panel-shade')) showPanel()
   if (event.target === $('#shade')) closeDrawer()
 })
 function closeDrawer() {
+  if (!document.body.classList.contains('drawer')) return
   $('main').inert = false
   document.body.classList.remove('drawer')
+  $('#open').focus({preventScroll:true})
 }
 matchMedia('(max-width:760px)').addEventListener('change', closeDrawer)
 document.addEventListener('keydown', e => {
   if (!dialog.open && (e.metaKey || e.ctrlKey) && e.key === ',') { e.preventDefault(); return settings() }
   if (dialog.open || !project) return
-  if (e.key === 'Escape') closeDrawer()
+  if (e.key === 'Escape' && !e.defaultPrevented) {
+    if (document.body.classList.contains('drawer')) closeDrawer()
+    else showPanel()
+  }
   if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
     e.preventDefault()
-    $('[data-action="search"]').click()
+    $(panel?.id === 'people' ? '[data-action=search-team]' : '[data-action=search]').click()
   }
 })
 dialog.onsubmit = async event => {
@@ -1041,7 +1679,13 @@ dialog.onsubmit = async event => {
   finally { event.submitter.disabled = false }
 }
 
-input.oninput = () => { notice(); controls() }
+function editDraft() {
+  if (project) admissions.delete(key())
+  if (project?.recovery) controls()
+}
+$('#model').addEventListener('change', editDraft)
+$('#effort').addEventListener('change', editDraft)
+input.oninput = () => { editDraft(); notice(); controls() }
 input.onkeydown = e => {
   if (e.defaultPrevented) return
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !working(task)) {
@@ -1051,7 +1695,9 @@ input.onkeydown = e => {
 }
 $('#composer').onsubmit = async event => {
   event.preventDefault()
+  if (project.recovery) controls()
   if ($('#send').disabled) return
+  voice.cancel()
   pending = true
   controls()
   notice()
@@ -1059,10 +1705,37 @@ $('#composer').onsubmit = async event => {
   try {
     if (working(task)) await post('stop', { turn: task.turns.at(-1).id })
     else {
-      const id = await post('turn', { task: task?.id, prompt, mentions:picker.recipients(), access: mode, model:$('#model').value, effort:$('#effort').value })
+      const turn = { task: task?.id, prompt, mentions:picker.recipients(), access: mode, model:$('#model').value, effort:$('#effort').value }
+      if (skipMemory.has(previous)) turn.skipMemory = true
+      const preferences = profile.current()
+      if (!project.recovery && (preferences.name !== 'Ion' || preferences.personality || preferences.instructions)) {
+        turn.personalization = preferences
+      }
+      const epoch = project.admissionEpoch
+      let admission = admissions.get(previous)
+      if (epoch != null) {
+        const payload = JSON.stringify(turn)
+        if (admission?.epoch !== epoch || admission.payload !== payload) {
+          admission = { epoch, payload, id: epoch + ':' + crypto.randomUUID() }
+          admissions.set(previous, admission)
+        }
+        turn.clientOperationId = admission.id
+      }
+      const id = await post('turn', turn)
+      // An edit can restore the same text while the acknowledgement is in flight.
+      if (admission && admissions.get(previous) !== admission) return await sync()
+      admissions.delete(previous)
+      skipMemory.delete(previous)
       if (previous === key()) {
+        const origin = !task && !still.matches && !document.documentElement.hasAttribute('data-static') &&
+          $('#orbit .planet svg > .chief-body')?.getBoundingClientRect()
+        const start = origin && $('#composer').getBoundingClientRect()
+        // Keep the empty layout stable between clearing the draft and selecting its chat.
+        if (origin) input.style.height = input.getBoundingClientRect().height + 'px'
         if (input.value === prompt) input.value = ''
-        await sync([pid, id])
+        try { await sync([pid, id]) }
+        finally { if (origin) input.style.removeProperty('height') }
+        if (origin && task?.id === id) liftIon(origin, start)
         return
       }
       if (drafts.get(previous)?.value === prompt) drafts.delete(previous)
@@ -1089,25 +1762,32 @@ const settings = connect(post,modal,controls,()=>project,sync,reveal)
 window.ionDesktop.subscribe(poll)
 
 const still = matchMedia('(prefers-reduced-motion: reduce)')
-let rest
-function look(x, y) {
-  if (task || still.matches) return
-  const planet = $('.planet')
-  if (!planet) return
-  const box = planet.getBoundingClientRect()
+let rest, looking, gazeFrame
+function resetGaze() {
+  looking?.style.removeProperty('--look-x')
+  looking?.style.removeProperty('--look-y')
+  looking = null
+}
+function look(x, y, target) {
+  if (still.matches || document.documentElement.hasAttribute('data-static')) return
+  const face = target?.closest('#people .bot')?.querySelector('.face') || $(task ? '#mascot' : '.planet')
+  if (!face) return
+  const box = face.getBoundingClientRect()
   const dx = x - box.x - box.width / 2, dy = y - box.y - box.height / 2
   const d = Math.max(75, Math.hypot(dx,dy))
-  planet.style.setProperty('--look-x', 22 * dx / d + 'px')
-  planet.style.setProperty('--look-y', 16 * dy / d + 'px')
+  if (looking !== face) resetGaze()
+  looking = face
+  face.style.setProperty('--look-x', 22 * dx / d + 'px')
+  face.style.setProperty('--look-y', 16 * dy / d + 'px')
   clearTimeout(rest)
-  rest = setTimeout(() => {
-    planet.style.removeProperty('--look-x')
-    planet.style.removeProperty('--look-y')
-  }, 1400)
+  rest = setTimeout(resetGaze, 1400)
 }
-document.addEventListener('pointermove', e => look(e.clientX, e.clientY))
+document.addEventListener('pointermove', e => {
+  cancelAnimationFrame(gazeFrame)
+  gazeFrame = requestAnimationFrame(() => look(e.clientX, e.clientY, e.target))
+})
 input.addEventListener('input', () => {
-  if (task || still.matches) return
+  if (still.matches || document.documentElement.hasAttribute('data-static')) return
   const box = input.getBoundingClientRect()
   look(box.x + Math.min(box.width, input.selectionStart * 8), box.y)
 })

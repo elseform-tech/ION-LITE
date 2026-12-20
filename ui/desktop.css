@@ -11,7 +11,7 @@
 #composer #inference select:enabled:hover { background-color: var(--hover) }
 
 /* WebKit may omit backdrop filtering on top-layer dialogs. */
-body:has(#dialog[open] #preferences) > :is(main, #sidebar) { filter: blur(5px) }
+body:has(#dialog[open] #preferences) > :is(main, #sidebar, .inspector) { filter: blur(5px) }
 #dialog:has(#preferences)::backdrop { backdrop-filter: none }
 
 /* WebKit rounds fractional line boxes down in the compact request panel. */
@@ -24,7 +24,7 @@ body:has(#dialog[open] #preferences) > :is(main, #sidebar) { filter: blur(5px) }
   outline: 2px solid transparent;
   box-shadow: 0 0 0 1px var(--surface), 0 0 0 3px var(--blue);
 }
-#views button, button#project, #messages .author { font-weight: 600 }
+button#project, #messages .author { font-weight: 600 }
 @media (width <= 760px) {
   #requests { text-rendering: geometricPrecision }
   #requests .request-title, #requests .request-reason { line-height: 1.5 }

@@ -38,6 +38,10 @@ async function measure(win) {
   const result = await js(`(${source}\n)('${team?'live-team':'live-stream'}')`)
   const [project] = JSON.parse(fs.readFileSync(join(home,'projects.json'),'utf8'))
   const turn = project.tasks[0].turns.at(-1)
+  if (turn.status!=='done') {
+    console.error('ION_OUTCOME '+JSON.stringify({status:turn.status,dispatchError:!!turn.dispatchError,
+      reviewState:turn.reviewState,jobStates:turn.jobs.map(job=>job.status)}))
+  }
   if (team) {
     const {verify}=await import('./visual-oracle/team-workload.mjs')
     verify(result,turn,turn.jobs)

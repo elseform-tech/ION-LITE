@@ -2,11 +2,15 @@
 import type { Channel as Stream } from '@tauri-apps/api/core'
 type Snapshot = { projects:unknown[] | {updates:unknown[]}, version:string, selected?:string, saveError?:string }
 type Core = typeof import('@tauri-apps/api/core')
+type DictationEvent = {state:'requesting'|'listening'|'partial'|'segment'|'final'|'cancelled'|'error', text:string}
 declare global {
   interface Window {
     __TAURI__: {core:Core}
     ionDesktop: { post:(route:string,data:unknown)=>Promise<unknown>, state:(etag?:string)=>Promise<Response>,
-      subscribe:(refresh:()=>Promise<void>)=>void, media:(project:string,file:string)=>string }
+      subscribe:(refresh:()=>Promise<void>)=>void, media:(project:string,file:string)=>string,
+      dictate?:(receive:(event:DictationEvent)=>void)=>Promise<void>,
+      keepDictating?:()=>Promise<void>,
+      endDictation?:(cancel:boolean)=>Promise<void> }
   }
 }
 
@@ -36,17 +40,36 @@ window.ionDesktop = {
     }
     // Paint the latest text once per frame. A notification storm must not
     // cause a round trip for every token or leave the last chunk unpainted.
-    let frame = 0
-    stream.onmessage=()=>{
-      if (!frame) frame = requestAnimationFrame(()=>{ frame = 0; void render() })
+    // WebKit can pause animation frames while a window is occluded.
+    let frame = 0, timer = 0
+    function flush(){
+      if (frame) cancelAnimationFrame(frame)
+      if (timer) clearTimeout(timer)
+      frame = timer = 0
+      void render()
     }
+    stream.onmessage=()=>{
+      if (frame || timer) return
+      if (document.hidden) timer = window.setTimeout(flush,250)
+      else frame = requestAnimationFrame(flush)
+    }
+    document.addEventListener('visibilitychange',flush)
     const subscribe = () => {
       void call('subscribe',{stream}).then(render,()=>{ setTimeout(subscribe,500); void render() })
     }
     subscribe()
-    window.addEventListener('focus',render)
+    window.addEventListener('focus',flush)
   },
   media: (project,file) => 'ion-media://localhost/'+encodeURIComponent(project)+'/'+encodeURIComponent(file)
+}
+if (['darwin','linux'].some(os => document.documentElement?.classList.contains(os))) {
+  window.ionDesktop.dictate = receive => {
+    const stream = new Channel<DictationEvent>()
+    stream.onmessage = receive
+    return call<void>('dictate',{stream})
+  }
+  window.ionDesktop.keepDictating = () => call<void>('keep_dictating',{})
+  window.ionDesktop.endDictation = cancel => call<void>('end_dictation',{cancel})
 }
 if (!Element.prototype.moveBefore) {
   Element.prototype.moveBefore = function(node, child){ this.insertBefore(node,child) }

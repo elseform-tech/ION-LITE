@@ -4,6 +4,11 @@ on:
     - cron: '17 3 * * *'
     - cron: '47 4 * * 1'
   workflow_dispatch:
+    inputs:
+      disk_pages:
+        description: Include synthetic Gate 15 disk benchmarks on Linux and macOS
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,10 +17,61 @@ env:
   RUSTUP_TOOLCHAIN: 1.98.0
 
 jobs:
+  disk-pages:
+    if: github.event_name == 'workflow_dispatch' && inputs.disk_pages
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare locked dependencies
+        run: |
+          test -x /usr/bin/time
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cargo fetch --locked
+      - name: Measure synthetic disk pages offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset ION_DISK_PAGES_NONCE
+          export TMPDIR="$RUNNER_TEMP"
+          metrics=$(cargo test --offline --locked -p ion-storage --test desktop_pages disk_pages -- --exact --ignored --nocapture |
+            awk '
+              function fixture(projects, turns, events) {
+                expected[++n] = "projects=" projects " tasks_per_project=100 turns=" turns " events=" events " long_chat=" (turns-99) " db_bytes=[0-9]+ growth_bytes=[0-9]+ first_page_json_bytes=[0-9]+"
+                for (i=1; i<=4; i++) expected[++n] = names[i] " n=21 median=[0-9]+ p95=[0-9]+"
+              }
+              BEGIN {
+                split("open_us overview_chat_us open_plus_overview_chat_us process_peak_rss_bytes", names)
+                expected[++n] = "fresh process and SQLite connection, warm OS cache, empty_db_bytes=[0-9]+"
+                fixture(1,1000,6000)
+                fixture(1,10000,20000)
+                expected[++n] = "seek=sidebar rows=51 fullscan_steps=0 sorts=0"
+                expected[++n] = "seek=chat rows=11 fullscan_steps=0 sorts=0"
+                expected[++n] = "seek=events rows=101 fullscan_steps=0 sorts=0"
+                fixture(20,10000,20000)
+              }
+              /^(fresh process|projects=|seek=|open_us |overview_chat_us |open_plus_overview_chat_us |process_peak_rss_bytes )/ {
+                if ($0 !~ ("^" expected[++seen] "$")) exit 1
+                print
+              }
+              END { if (seen != n) exit 1 }
+            ')
+          printf '### Gate 15 synthetic disk pages (%s, %s, debug)\n\n```\n%s\n```\n' "$RUNNER_OS" "$RUNNER_ARCH" "$metrics" >> "$GITHUB_STEP_SUMMARY"
+
   fuzz:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 3 * * *'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [dispatch, session_import]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,12 +81,12 @@ jobs:
           rustup toolchain install nightly-2026-10-12 --profile minimal
           cargo install cargo-fuzz --version 0.13.2 --locked
           cargo +nightly-2026-10-12 fetch --locked --manifest-path fuzz/Cargo.toml
-          cargo +nightly-2026-10-12 fuzz run dispatch -- -max_total_time=120
+          CARGO_NET_OFFLINE=true cargo +nightly-2026-10-12 fuzz run ${{ matrix.target }} -- -max_total_time=120 -max_len=4096 -timeout=5 -rss_limit_mb=1024
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: dispatch-crashes
-          path: fuzz/artifacts/dispatch/
+          name: ${{ matrix.target }}-crashes
+          path: fuzz/artifacts/${{ matrix.target }}/
           retention-days: 7
 
   mutations:
@@ -46,10 +102,16 @@ jobs:
           cargo install cargo-mutants --version 27.1.0 --locked
       - name: Mutate scheduler
         run: cargo mutants --cargo-arg=--locked -p ion-core --file crates/ion-core/src/scheduler.rs
-      - name: Mutate storage claims
+      - name: Mutate storage, admission, rollback and recovery guards
         if: '!cancelled()'
         run: |
-          cargo mutants --cargo-arg=--locked -p ion-storage --re 'Store::(claim|finish)' --output storage
+          cargo mutants --cargo-arg=--locked -p ion-storage --re 'v3/activation\.rs:.*(delete ! in open_checked|replace == with != in open_checked|replace && with \|\| in open_checked|replace verify_witness ->|replace attach_witness ->)|v3/(rollback|desktop_read)\.rs:.*(replace (electron|export_electron|chat|overview|activity|sidebar|search) ->|replace != with == in export_electron)|v3/(recovery|sqlite_reverse|rollback)\.rs:.*(replace (capture|identity|copy|export_sqlite_v2|same_rows|rebuild|validate_source|publish|apply_metadata|compare_generation) ->|delete ! in (capture|open|publication_guard)|replace != with == in (open|publication_guard))|Store::(claim|finish)|Snapshot::verify_backup|v3/source\.rs:.*delete match arm [12] in sqlite|v3/sessions\.rs:.*(replace != with ==|replace import ->)|generation\.rs:.*(is_symlink|delete ! in lock|replace stage ->)|v3/admission\.rs:.*(replace lookup -> .*with Ok\(None\)|replace match guard d == digest|replace != with == in admit)|v3/dispatch\.rs:.*(replace (cancel_unstarted|seal) ->|replace == with != in seal|replace != with == in seal)' --output storage
+      - name: Mutate restored writer, custody and inspection checks
+        if: '!cancelled()'
+        run: |
+          cargo mutants --cargo-arg=--locked --cargo-test-arg=recovery -p ion-storage \
+            --re 'v3/recovery\.rs:.*(replace (restored_seal|Review::verify|Review::seal) ->|replace != with == in Review::write|delete ! in (restored_seal|writer)|replace (!= with ==|== with !=) in writer|replace (- with \+|/ with \*) in materialize)|v3/recovery/custody\.rs:.*(replace (publish|initialize|record|checkpoint|advance) ->|delete ! in (lock|advance)|check_review|replace != with == in read_state)|v3/recovery/inspection\.rs:.*(replace (retained|retain_history|check_path|binding) ->|replace (== with !=|!= with ==) in (retained|retain_history))|v3/deletion\.rs:.*(replace check_operations ->|delete ! in check_operations)' \
+            --output recovery
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -61,6 +123,9 @@ jobs:
             storage/mutants.out/mutants.json
             storage/mutants.out/outcomes.json
             storage/mutants.out/*.txt
+            recovery/mutants.out/mutants.json
+            recovery/mutants.out/outcomes.json
+            recovery/mutants.out/*.txt
           if-no-files-found: error
           retention-days: 7
 

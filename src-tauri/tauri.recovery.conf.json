@@ -1,0 +1,6 @@
+{
+  "productName": "Ion Lite Recovery",
+  "identifier": "app.ionlite.desktop.recovery",
+  "build": { "features": ["recovery-package"] },
+  "bundle": { "targets": ["app"], "resources": [], "linux": { "deb": { "depends": [] } } }
+}

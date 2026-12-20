@@ -19,11 +19,8 @@ dialog:has(#preferences) > header { margin:0; padding:13px 15px 13px 18px; borde
 }
 .vista > svg:first-child { width:100%; height:100% }
 .vista .ion-bot { position:absolute; width:124px; height:124px; left:calc(50% - 62px); top:calc(48% - 62px) }
-.vista:hover .grin { opacity:1 }
-.vista:hover .eyes { opacity:0 }
 @media(prefers-reduced-motion:no-preference) {
   .vista .ion-bot { animation:ion-float 5s ease-in-out infinite }
-  .vista .eyes { animation:ion-blink 4.5s infinite }
 }
 [data-static] :is(.ion-bot,.ion-bot *) { animation:none !important; transition:none !important }
 #preferences .schemes { display:flex; background:var(--subtle); padding:4px; border-radius:12px; gap:3px; border:1px solid var(--line) }

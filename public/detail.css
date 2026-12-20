@@ -33,19 +33,19 @@ summary .face { width:25px; height:25px }
 summary b { font-weight:550; max-width:35% }
 summary span:not(.face) { flex:1; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:var(--secondary) }
 summary .icon { width:16px; height:16px; color:var(--muted) }
-summary .icon-tabler-circle-check { color:light-dark(#298359, #77d8a8) }
 .review-state { font-size:12px; font-weight:550; color:var(--secondary); white-space:nowrap }
-.review-state.pass { color:light-dark(#176c43, #77d8a8) }
-.review-state.changes { color:light-dark(#944b09, #ffc17b) }
 summary:has(> .review-state) { flex-wrap:wrap; row-gap:2px }
 summary:has(> .review-state) span:not(.face) { order:1; flex-basis:100%; padding-left:34px; white-space:normal; line-height:1.45 }
 details[open] > summary:has(> .review-state) span:not(.face), summary:has(> .review-state) span:empty { display:none }
-summary .icon-tabler-circle-x,.error { color:light-dark(#ab3737, #ff9999) }
+.error { color:var(--secondary); overflow-wrap:anywhere }
+.reply p.error, dialog .error { font-size:13px }
+.reply p.error { margin:6px 0 }
 details[open] > summary .icon:last-child { transform:rotate(180deg) }
 details[open] > summary span:not(.face) { visibility:hidden }
 .assignment { padding:8px 16px; color:var(--secondary); white-space:pre-wrap }
 .answer { font-size:15px; line-height:1.65; overflow-x:auto }
-details .answer,details p.error { padding:0 16px; font-size:14px }
+details .answer,details p.error { padding:0 16px }
+details .answer { font-size:14px }
 .answer :is(h1,h2,h3,h4) { font-size:1.08em; margin:1em 0 .4em; letter-spacing:normal; color:var(--ink) }
 .answer p { margin: .65em 0 }
 .answer a { color:var(--link) }
@@ -78,7 +78,7 @@ button.primary:enabled:hover { background:light-dark(#3d3f43, #d4d8e2) }
 [data-action=remove] { margin-right:auto; color:light-dark(#a53838, #ff9999) }
 dialog .error:not(:empty) { margin:10px 4px 0 }
 button:disabled:not(#send) { opacity:.55 }
-#waiting, #busy { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; max-width:100%; margin-bottom:6px; color:var(--blue) }
+#waiting, #busy { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; max-width:100%; margin-bottom:6px; color:var(--secondary) }
 .author small { font-size:12px; font-weight:450 }
 .author small:not(.error) { color:var(--muted) }
 #first, .first-run :is(#sidebar, main > header > button, #composer) { display:none }
@@ -87,7 +87,6 @@ button:disabled:not(#send) { opacity:.55 }
 .first-run #orbit::before { display:none }
 .darwin :is(#sidebar,main) > header { -webkit-app-region:drag }
 .darwin header button { -webkit-app-region:no-drag }
-.darwin #sidebar > header { padding-left:82px }
 .darwin .collapsed main > header { padding-left:94px }
 @media (width <= 760px) { .darwin main > header { padding-left:94px } }
 .moon::after { content:attr(data-name); position:absolute; top:105%; color:light-dark(#363945, #eceef3); font-size:12px; font-weight:550; padding:2px 6px; border-radius:6px; background:var(--background); opacity:0; pointer-events:none; max-width:110px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
@@ -96,7 +95,7 @@ button:disabled:not(#send) { opacity:.55 }
 #handoffs .face { width:46px; height:46px }
 #handoffs button { position:relative; padding:6px 6px 6px 22px; flex:none }
 #handoffs button::before { content:''; width:19px; height:1px; background:light-dark(#c5c9d6, #565c6c); position:absolute; left:0 }
-#handoffs button.working::after { content:''; position:absolute; left:0; width:5px; height:5px; background:var(--blue); border-radius:50%; animation:pass 1.4s ease-in-out infinite }
+#handoffs button.working::after { content:''; position:absolute; left:0; width:5px; height:5px; background:var(--muted); border-radius:50%; animation:pass 1.4s ease-in-out infinite }
 @keyframes pass { 0% { opacity:0 } 25%,75% { opacity:1 } 100% { transform:translateX(15px); opacity:0 } }
 #handoffs button svg { width:31px; height:31px }
 #handoffs + #fresh { margin-left:6px }
@@ -105,7 +104,7 @@ button:disabled:not(#send) { opacity:.55 }
 #composer { position:relative }
 #mentions {
   position:absolute; z-index:2; bottom:calc(100% + 6px); left:0;
-  width:min(268px,100%); max-height:min(240px,32dvh); overflow:auto;
+  width:min(312px,100%); max-height:min(240px,32dvh); overflow:auto;
   padding:5px; background:var(--surface); border:1px solid var(--line); border-radius:15px;
   box-shadow:0 6px 24px light-dark(#15192714, #00000044), 0 2px 6px light-dark(#15192709, #00000026);
 }
@@ -122,6 +121,9 @@ button:disabled:not(#send) { opacity:.55 }
 
 .collaboration { margin:2px 0; background:transparent }
 .collaboration > summary, .team-conversations > summary { color:light-dark(#555962, #c3c8d3); padding:6px 8px; border-radius:8px }
+.collaboration:not([open]) > :not(summary),
+.collaboration:not([open]) > summary > [role=status],
+.collaboration[open] > summary > .activity-label { display:none }
 .collaboration > summary > div { flex:1; min-width:0 }
 .collaboration > summary small { display:block; font-size:13px; margin-top:3px }
 .collaboration > summary .pulse { margin:0 }
@@ -129,7 +131,6 @@ button:disabled:not(#send) { opacity:.55 }
 .collaboration > details[id] > summary { flex-wrap:wrap; row-gap:2px }
 .collaboration > details[id] > summary > span:not(.face) { min-width:5ch }
 .job-outcome { color:var(--secondary); font-size:12px }
-.review-state.incomplete { color:light-dark(#944b09, #ffc17b) }
 .more-bots { position:absolute; right:6%; bottom:2%; min-height:28px; color:light-dark(#545760, #c3c8d3); font-size:12px; border-radius:14px; background:light-dark(#f0f0f3, #2f323c) }
 #mentions [role=option] span { min-width:0 }
 #mentions [role=option] small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--secondary); font-size:12px }
@@ -147,9 +148,7 @@ button:disabled:not(#send) { opacity:.55 }
   #sidebar [data-status=Working] { animation:team-progress 1s linear var(--arc-delay,0s) infinite }
 }
 #team .temporary { display:block; font-size:11px; font-weight:400; text-align:left; color:light-dark(#666971, var(--muted)) }
-#sidebar [data-status=Working] { color:light-dark(#2855b0, var(--blue)) }
-#sidebar [data-status=Waiting] { color:light-dark(#934709, #ffc17b) }
-#sidebar [data-status=Queued] { color:light-dark(#595b69, #d5d9e3) }
+#sidebar :is([data-status=Working],[data-status=Waiting],[data-status=Queued]) { color:var(--secondary) }
 .department { margin:2px 0; border-radius:13px }
 .department:has([aria-expanded=true]) { background:var(--surface); padding-bottom:5px }
 .department > div:first-child, .department [data-group] { display:flex; align-items:center; min-width:0 }
@@ -157,14 +156,18 @@ button:disabled:not(#send) { opacity:.55 }
 .department [data-group] span { text-align:left; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
 .department [data-department] { color:light-dark(#686a74, var(--muted)); margin-right:3px }
 .department .icon { width:15px; height:15px }
-.cluster { display:flex; position:relative; flex:none; width:30px; height:30px; align-items:center; justify-content:center; color:light-dark(#777982, var(--muted)) }
-.cluster .ion-bot { width:22px; height:22px }
-.cluster .ion-bot:not(:only-child) { width:18px; height:18px; position:absolute; left:0; top:6px }
-.cluster .ion-bot:nth-child(2) { left:12px }
-.cluster:has(> :nth-child(3)) .ion-bot { top:0; width:16px; height:16px }
-.cluster:has(> :nth-child(3)) .ion-bot:nth-child(2) { left:14px }
-.cluster:has(> :nth-child(3)) .ion-bot:nth-child(3) { left:7px; top:12px }
-.department [aria-expanded=false]:is(:hover,:focus-visible) .cluster { opacity:.8 }
+.member-count { flex:none; padding:1px 5px; border-radius:8px; background:var(--hover); color:var(--secondary); font-size:11px; font-variant-numeric:tabular-nums }
+#mentions [data-recipient-kind=department] > svg { color:light-dark(#116f64,#88d9c7) }
+.recipients:not(:empty) { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px; max-height:80px; overflow:auto }
+#recipients:not(:empty) { margin-inline:7px }
+.recipients [data-recipient-kind] { display:inline-flex; align-items:baseline; gap:6px; max-width:100%; overflow-wrap:anywhere; padding:3px 9px; border-radius:12px; background:light-dark(#e6edff,#303f5e); color:light-dark(#214b9b,#ccdbff); font-size:12px; font-weight:550; white-space:normal }
+.recipients [data-recipient-kind=department] { background:light-dark(#def4ee,#203f3c); color:light-dark(#105c53,#a1ebdc) }
+#recipients .department-pick { display:inline-flex; flex-wrap:wrap; align-items:center; max-width:100%; gap:2px }
+#recipients .include-everyone { font-size:12px; color:var(--secondary); padding:3px 8px; border-radius:12px }
+#recipients .include-everyone[aria-pressed=true] { background:light-dark(#def4ee,#203f3c); color:light-dark(#105c53,#a1ebdc) }
+#recipients button { min-height:26px }
+#recipients button:is(:hover,:focus-visible) { box-shadow:inset 0 0 0 1px currentColor; outline-offset:-2px }
+.recipients small { font-size:11px; font-weight:400 }
 .department .bot { padding-left:20px; font-size:13px }
 .department .face { width:24px; height:24px }
 #botForm select[name=departmentId] { display:block; width:100%; margin-top:4px; padding:7px; color:var(--ink); background:light-dark(white, var(--background)); border:1px solid var(--field-line); border-radius:9px }
@@ -180,6 +183,10 @@ button:disabled:not(#send) { opacity:.55 }
 .quality strong { display:block; margin-top:8px; color:var(--ink); font-weight:550 }
 .quality ul { margin:2px 0; padding-left:18px }
 .reply:not(:empty) { margin-top:10px }
+article > [data-effect-state] { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin-top:10px; font-size:14px; line-height:1.5; font-weight:500; color:var(--ink) }
+[data-effect-state] > span { flex-basis:100%; margin-top:8px; color:var(--secondary); font-size:13px }
+[data-effect-state] button { padding:5px 8px; border:1px solid var(--line); color:var(--ink) }
+.effect-guide { margin:0 6px; line-height:1.55; user-select:text }
 .team-conversations > summary { justify-content:space-between }
 .exchange, .progress .update { margin:4px 0 }
 .exchange summary strong { font-weight:500; min-width:0; flex:1 }
@@ -193,11 +200,11 @@ button:disabled:not(#send) { opacity:.55 }
 .update > div { padding:0 0 6px }
 :is(.collaboration,.team-conversations) summary { scroll-margin-block:calc(var(--fold-top,32px) + 10px) 8px }
 .activity-group:has(> details[open]) > details > summary {
-  position:sticky; top:0; z-index:2; background:var(--background);
+  position:sticky; top:var(--clearance); z-index:2; background:var(--background);
 }
 .collaboration > details[open] > summary,
 .collaboration > div > details[open] > summary {
-  position:sticky; top:var(--fold-top,32px); z-index:1; background:var(--subtle);
+  position:sticky; top:calc(var(--clearance) + var(--fold-top,32px)); z-index:1; background:var(--subtle);
 }
 :is(.collaboration,.team-conversations) summary:focus-visible { outline-offset:-2px }
 :is(.collaboration,.team-conversations) details[open] > summary:hover,

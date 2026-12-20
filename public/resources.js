@@ -23,7 +23,7 @@ export function resourcesPanel(project, api) {
         <label class="resource-limit" for="maxAgents">Teammates per request<output aria-hidden="true" for="maxAgents"></output>
           <input type="range" name="maxAgents" id="maxAgents" min="1" max="12" step="1" aria-describedby="resourceScope">
         </label>
-        <label class="resource-limit" for="parallel">Teammates working at once<output aria-hidden="true" for="parallel"></output>
+        <label class="resource-limit" for="parallel">Working at once<output aria-hidden="true" for="parallel"></output>
           <input type="range" name="parallel" id="parallel" min="1" max="6" step="1" aria-describedby="resourceScope">
         </label>
         <div class="editing-limit" id="resourceScope"><span>File editing</span><strong>Automatic</strong></div>
@@ -44,7 +44,7 @@ export function resourcesPanel(project, api) {
     for (const slider of [maxAgents,parallel]) {
       const percent = slider.max === '1' ? 100 : (slider.valueAsNumber - 1) / (slider.max - 1) * 100
       slider.style.setProperty('--level',percent + '%')
-      slider.previousElementSibling.value = 'Up to ' + slider.value
+      slider.previousElementSibling.value = slider.value
       slider.setAttribute('aria-valuetext','Up to ' + slider.value + (slider.value === '1' ? ' teammate' : ' teammates'))
     }
     const current = read()
@@ -53,7 +53,7 @@ export function resourcesPanel(project, api) {
       ion.classList.toggle('parallel',index < current.parallel)
     })
     form.querySelector('button').disabled = Object.keys(current).every(key => current[key] === saved[key])
-    feedback.textContent = current.maxAgents === 1 ? 'Independent review requires two teammates.' : 'Team size includes reviewers.'
+    feedback.textContent = current.maxAgents === 1 ? 'Independent review needs 2 teammates.' : 'Includes reviewers.'
     feedback.classList.remove('error')
   }
   function applyMode() {

@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: '35 6 * * 1'
   workflow_dispatch:
+    inputs:
+      migration_smoke:
+        description: Check isolated v3 and Recovery packages on Linux and macOS, plus macOS paging
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,7 +52,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-            librsvg2-dev libssl-dev libxdo-dev libnss3 libasound2t64 xvfb xauth sqlite3
+            librsvg2-dev libssl-dev libxdo-dev libnss3 libasound2t64 xvfb xauth sqlite3 \
+            libportaudio2 libasound2-plugins libatomic1 pulseaudio pulseaudio-utils espeak-ng curl unzip
       - name: Install locked dependencies
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
@@ -68,12 +74,28 @@ jobs:
           else
             npm run test:ui
           fi
-      - name: Compare Electron and Rust behavior
+      - name: Prepare desktop assets and bundled runtime
+        run: |
+          rustfmt --edition 2024 --check tools/linux-dictation.rs
+          npm run prepare:desktop
+          node tests/desktop-visibility.mjs
+          node tests/desktop-dictation.mjs
+          if [ "$RUNNER_OS" = macOS ]; then
+            clang -fobjc-arc -framework Foundation -framework Speech -framework AVFoundation -framework AVFAudio tests/macos-dictation.m -o "$RUNNER_TEMP/dictation-test"
+            "$RUNNER_TEMP/dictation-test"
+          fi
+      - name: Compare Electron and Rust behavior and verify rollback
         env:
           ION_ELECTRON_ROOT: ${{ runner.temp }}/electron
-        run: node tests/oracle.mjs
-      - name: Prepare desktop assets and bundled runtime
-        run: npm run prepare:desktop
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          node tests/oracle.mjs
+          node tests/v2-rollback-oracle.mjs
+          if [ "$RUNNER_OS" = macOS ]; then
+            node tests/rollback-oracle.mjs --desktop
+          else
+            xvfb-run -a node tests/rollback-oracle.mjs --desktop
+          fi
       - name: Check Rust workspace
         run: |
           cargo fmt --all -- --check
@@ -94,31 +116,73 @@ jobs:
         if: runner.os == 'macOS' && github.event_name == 'pull_request'
         env:
           TMPDIR: ${{ runner.temp }}/visual
+          ION_ELECTRON_ROOT: ${{ runner.temp }}/electron
         run: |
           mkdir -p "$TMPDIR"
           node tools/visual-oracle.mjs --smoke
+          node tools/visual-oracle.mjs --v3 --smoke
+          node tools/visual-oracle.mjs --v3 --migrate --smoke
+          node tools/visual-oracle.mjs --v3 --migrate --account
+          node tools/visual-oracle.mjs --effects
+          node tools/visual-oracle.mjs --v3 --department
+          node tools/visual-oracle.mjs --v3 --memory
           node tools/visual-oracle.mjs --stream
           node tools/visual-oracle.mjs --smooth
           node tools/visual-oracle.mjs --department
           node tools/visual-oracle.mjs
           for file in "$TMPDIR"/ion-oracle-*/results.json; do node tools/compare.mjs "$(dirname "$file")"; done
+      - name: Offline native v3 migration smoke
+        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch' && inputs.migration_smoke
+        env:
+          TMPDIR: ${{ runner.temp }}/visual
+          ION_ELECTRON_ROOT: ${{ runner.temp }}/electron
+        run: |
+          mkdir -p "$TMPDIR"
+          node tools/visual-oracle.mjs --v3 --smoke
+          npm run build:desktop -- --config src-tauri/tauri.v3.conf.json --no-sign --bundles app -- --locked
+          node tools/package-smoke.mjs --v3
+          npm run build:desktop -- --config src-tauri/tauri.recovery.conf.json --no-sign --bundles app -- --locked
+          node tools/package-smoke-recovery.mjs "$PWD/target/release/bundle/macos/Ion Lite Recovery.app/Contents/MacOS/ion-lite"
+          recovery="$PWD/target/release/bundle/macos/Ion Lite Recovery.app"
+          ION_RECOVERY_APP="$recovery" node tools/visual-oracle.mjs --v3 --migrate --smoke
+          for version in 1 2; do
+            ION_RECOVERY_APP="$recovery" ION_SQLITE_SOURCE="$version" node tools/visual-oracle.mjs --v3 --migrate --smoke
+          done
+          node tools/visual-oracle.mjs --v3 --migrate --account
+          node tools/visual-oracle.mjs --v3 --migrate --renderer
+          node tools/visual-oracle.mjs --v3 --migrate --denied-save
+          node tools/visual-oracle.mjs --v3 --migrate --denied-reply
+          node tools/visual-oracle.mjs --v3 --department
+          node tools/visual-oracle.mjs --v3 --memory
+          ION_PAGING_SKEW=1 node tools/visual-oracle.mjs --v3 --migrate --paging
+          ION_RECOVERY_APP="$recovery" node tools/visual-oracle.mjs --effects
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && runner.os == 'macOS' && github.event_name == 'pull_request'
+        if: always() && runner.os == 'macOS' && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.migration_smoke))
         with:
           name: native-visual
           path: |
             ${{ runner.temp }}/visual/ion-oracle-*/*.png
+            ${{ runner.temp }}/visual/ion-oracle-*/*/history.png
+            ${{ runner.temp }}/visual/ion-oracle-*/cold*/refused.png
+            ${{ runner.temp }}/visual/ion-oracle-*/cold*/empty.png
             ${{ runner.temp }}/visual/ion-oracle-*/stream.json
             ${{ runner.temp }}/visual/ion-oracle-*/smooth.json
-            ${{ runner.temp }}/visual/ion-oracle-*/comparison/
+            ${{ runner.temp }}/visual/ion-oracle-*/paging.json
+            ${{ runner.temp }}/visual/ion-oracle-*/reopen/paging.json
+            ${{ runner.temp }}/visual/ion-oracle-*/comparison/*.png
+            ${{ runner.temp }}/visual/ion-oracle-*/comparison/index.html
+            ${{ runner.temp }}/visual/ion-oracle-*/comparison/results.json
           if-no-files-found: error
           retention-days: 5
       - name: Rust coverage
         if: runner.os == 'Linux'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           rustup component add llvm-tools-preview
           cargo install cargo-llvm-cov --version 0.9.1 --locked
-          cargo llvm-cov --locked --workspace --exclude ion-lite --lcov --output-path coverage.lcov
+          cargo llvm-cov --locked --workspace --lcov --output-path coverage.lcov
+          node tools/changed-coverage.mjs coverage.lcov "$BASE_SHA" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Linux'
         with:
@@ -145,8 +209,41 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then
             ditto -c -k --keepParent "macos/Ion Lite.app" "$RUNNER_TEMP/desktop.zip"
           else
-            cp deb/*.deb "$RUNNER_TEMP/desktop.deb"
+            mv deb/*.deb "$RUNNER_TEMP/desktop.deb"
           fi
+      - name: Check packaged Linux desktop under Xvfb
+        if: runner.os == 'Linux'
+        run: |
+          dpkg-deb -x "$RUNNER_TEMP/desktop.deb" "$RUNNER_TEMP/full"
+          xvfb-run -a node tools/package-smoke.mjs "$RUNNER_TEMP/full"
+      - name: Test offline speech with a private virtual microphone
+        if: runner.os == 'Linux'
+        run: |
+          set -o pipefail
+          voice="$RUNNER_TEMP/full/usr/lib/Ion Lite/runtime/dictation"
+          dpkg-deb -f "$RUNNER_TEMP/desktop.deb" Depends | grep -qw libportaudio2
+          stat -c 'Package bytes %s' "$RUNNER_TEMP/desktop.deb"
+          du -sb "$voice"
+          node tools/benchmark-dictation.mjs "$voice/ion-dictation" --runs 1
+      - name: Check isolated Linux migration and recovery packages
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.migration_smoke
+        run: |
+          for variant in v3 recovery; do
+            npm run build:desktop -- --config "src-tauri/tauri.$variant.conf.json" \
+              --config "{\"mainBinaryName\":\"ion-lite-$variant\"}" --no-sign --bundles deb -- --locked
+            mv target/release/bundle/deb/*.deb "$RUNNER_TEMP/$variant.deb"
+            dpkg-deb -x "$RUNNER_TEMP/$variant.deb" "$RUNNER_TEMP/$variant"
+          done
+          set -o pipefail
+          find "$RUNNER_TEMP/full" "$RUNNER_TEMP/v3" "$RUNNER_TEMP/recovery" ! -type d -printf '%P\n' |
+            sort | uniq -d > "$RUNNER_TEMP/deb-overlap.txt"
+          if [ -s "$RUNNER_TEMP/deb-overlap.txt" ]; then
+            echo "Debian packages claim the same paths"
+            cat "$RUNNER_TEMP/deb-overlap.txt"
+            exit 1
+          fi
+          xvfb-run -a node tools/package-smoke.mjs --v3 "$RUNNER_TEMP/v3"
+          node tools/package-smoke-recovery.mjs "$RUNNER_TEMP/recovery/usr/bin/ion-lite-recovery"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-${{ runner.os }}-${{ runner.arch }}

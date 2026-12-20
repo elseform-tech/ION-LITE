@@ -1,3 +1,5 @@
+import {accessories} from './accessories.js'
+
 // Ion's unit-radius silhouettes, scaled to 100 for SVG.
 function polar(radius) {
   return Array.from({ length: 132 }, (_, i) => {
@@ -7,8 +9,26 @@ function polar(radius) {
   }).join(' ')
 }
 
+export const shapes = {
+  Orbit: '<circle r="100"/>',
+  Cushion: '<rect x="-96" y="-96" width="192" height="192" rx="56"/>',
+  Gem: '<path d="M-13-101Q0-108 13-101L83-61Q96-54 96-39V39Q96 54 83 61L13 101Q0 108-13 101L-83 61Q-96 54-96 39V-39Q-96-54-83-61Z"/>',
+  Bloom: `<polygon points="${polar(a => 94 - 12 * Math.cos(6 * a))}"/>`,
+  Nova: `<polygon points="${polar(a => 94 - 16 * Math.sin(5 * a))}"/>`,
+  Kitty: '<path d="M-91-35Q-108-126-88-113L-40-83Q0-96 40-83L88-113Q108-126 91-35C128 64 59 96 0 96S-128 64-91-35Z"/>'
+}
+let bodyArt = shapes.Orbit
+let gear = ''
+
+export function dressChief(look) {
+  bodyArt = shapes[look.shape]
+  gear = accessories(look)
+  // Keep the eyes, satellites and status bubbles in motion during live preview.
+  for (const body of document.querySelectorAll('.ion-bot > .chief-body')) body.innerHTML = bodyArt
+  for (const layer of document.querySelectorAll('.ion-bot > .chief-gear')) layer.innerHTML = gear
+}
+
 const bodies = new Map([
-  ['chief', '<circle r="100" fill="#202127"/>'],
   ['engineering', '<path fill="#4285F4" d="M0 -100 89 -51V51L0 100 -89 51V-51Z"/><path fill="white" opacity=".16" d="M0 -100 89 -51 0 0 -89 -51Z"/>'],
   ['design', `<polygon fill="#D97757" points="${polar(a => 72 + 30 * (.5 + .5 * Math.cos(11 * a + .4)) ** 3)}"/>`],
   ['research', '<path fill="#9266BF" d="M0 -112Q50 -50 112 0Q50 50 0 112Q-50 50 -112 0Q-50 -50 0 -112Z"/>'],
@@ -25,39 +45,38 @@ function orbit(front) {
   </g>`
 }
 
-const smiles = '<path d="M-46 6q15 -23 30 0M16 6q15 -23 30 0" stroke="white" stroke-width="19" stroke-linecap="round" fill="none"/>'
-const expressions = new Map([
-  ['done', smiles],
-  ['sleeping', '<path d="M-50 2q17 22 34 0M16 2q17 22 34 0" fill="none" stroke="white" stroke-width="15" stroke-linecap="round"/>'],
-  ['waiting', '<ellipse cx="-33" cy="-12" rx="14" ry="24"/><ellipse cx="27" cy="-16" rx="14" ry="27"/><circle cy="30" r="13"/>'],
-  ['working', '<rect x="-45" y="-35" width="27" height="45" rx="13"/><rect x="18" y="-35" width="27" height="45" rx="13"/>'],
-  ['failed', '<path d="M-46 -15l23 -12M46 -15L23 -27" stroke="white" stroke-width="10" stroke-linecap="round"/><circle cx="-31" cy="8" r="13"/><circle cx="31" cy="8" r="13"/>'],
-  ['stopped', '<path d="M-46 0h28M18 0h28" stroke="white" stroke-width="16" stroke-linecap="round"/>'],
+const thoughts = new Map([
+  ['sleeping', '<path d="M-39 0h15l-15 17h15M-13 -8h21l-21 25h21M19 -17h23L19 9h23"/>'],
+  ['working', '<path d="M0 -13Q-16 -23 -34 -19v37Q-16 14 0 23Q16 14 34 18v-37Q16 -23 0 -13v36"/>'],
+  ['waiting', '<path d="M-15 -12c1 -17 31 -17 31 0 0 12 -16 11 -16 21"/><circle cy="25" r="5" fill="currentColor" stroke="none"/>'],
 ])
 
-const marks = {
-  sleeping: '<path d="M53 -90h31L53 -54h31M87 -143h43L87 -96h43" stroke="#45587b" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" fill="none"/>',
-  waiting: '<path d="M65 -115c0 -32 51 -32 51 -3 0 21 -26 18 -26 39" stroke="#9c5007" stroke-width="17" stroke-linecap="round" fill="none"/><circle cx="90" cy="-51" r="10" fill="#9c5007"/>',
+function thought(mood, chief) {
+  const symbol = thoughts.get(mood)
+  if (!symbol) return ''
+  return `<g transform="${chief ? 'translate(119 -122) scale(1.25)' : 'translate(102 -99) scale(1.16)'}">
+    <g class="thought">
+      <circle cx="-42" cy="50" r="11"/>
+      <rect x="-60" y="-41" width="120" height="82" rx="40"/>
+      <g fill="none" stroke="currentColor" stroke-width="${mood === 'sleeping' ? 8 : 10}" stroke-linecap="round" stroke-linejoin="round">${symbol}</g>
+    </g>
+  </g>`
 }
 
 export function avatar(kind, state = 'idle') {
   const chief = kind === 'chief'
   const box = chief ? '-172 -172 344 344' : '-125 -125 250 250'
-  const body = bodies.get(kind) ?? '<circle r="100" fill="#818594"/>'
+  const body = chief ? `<g class="chief-body">${bodyArt}</g>` :
+    bodies.get(kind) ?? '<circle r="100" fill="#818594"/>'
   const mood = state === 'partial' ? 'failed' :
-    expressions.has(state) ? state : 'idle'
-  const pose = mood === 'working' ? 'translate(-10 13) scale(1 .85)' :
-    mood === 'waiting' ? 'translate(10 -5)' : 'translate(0 0)'
-  const eyes = expressions.get(mood) ??
-    '<rect x="-44" y="-28" width="25" height="56" rx="13"/><rect x="19" y="-28" width="25" height="56" rx="13"/>'
+    thoughts.has(state) || ['done','failed','stopped'].includes(state) ? state : 'idle'
   return `<svg xmlns="http://www.w3.org/2000/svg" class="ion-bot ${mood}" aria-hidden="true" viewBox="${box}">
     ${chief ? orbit(false) : ''}${body}
-    <g class="gaze" fill="white"><g class="glance" transform="${pose}">
-      <g class="eyes">${eyes}</g>
-      ${mood === 'idle' ? `<g class="grin" opacity="0">${smiles}</g>` : ''}
-    </g></g>
-    ${mood === 'working' && !chief ? '<g class="typing" fill="white"><circle cx="-24" cy="45" r="7"/><circle cy="45" r="7"/><circle cx="24" cy="45" r="7"/></g>' : ''}
-    ${chief ? orbit(true) : ''}
-    ${marks[mood] ? `<g transform="${chief ? 'translate(7 -27) scale(1.13)' : 'translate(0 0)'}"><g class="mood-mark">${marks[mood]}</g></g>` : ''}
+    <g class="gaze" fill="white"><g class="glance"><g class="eyes">
+      <rect x="-44" y="-28" width="25" height="56" rx="13"/>
+      <rect x="19" y="-28" width="25" height="56" rx="13"/>
+    </g></g></g>
+    ${chief ? orbit(true) + `<g class="chief-gear">${gear}</g>` : ''}
+    ${thought(mood,chief)}
   </svg>`
 }

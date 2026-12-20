@@ -1,11 +1,16 @@
 // The same probe runs in both webviews. Keep only frame timings and character counts.
 async () => {
   const q = selector => document.querySelector(selector)
-  const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+  // An occluded WebView can suspend frames. Never report a timer as a frame.
+  let timerSamples = 0
+  const frame = () => new Promise(resolve => {
+    const id = requestAnimationFrame(() => { clearTimeout(timer); resolve() })
+    const timer = setTimeout(() => { cancelAnimationFrame(id); timerSamples++; resolve() },1000)
+  })
   const readyBy = performance.now() + 45000
   while (q('#project')?.innerText.trim() !== 'Northstar' || q('#model')?.disabled !== false || q('#launch')?.hidden === false) {
     if (performance.now() > readyBy) throw Error('Project or signed-in catalog unavailable')
-    await frame()
+    await new Promise(resolve=>setTimeout(resolve,50))
   }
   const model = 'gpt-6.3-astra', effort = 'low'
   for (const [selector,value] of [['#model',model],['#effort',effort]]) {
@@ -20,6 +25,7 @@ async () => {
   input.dispatchEvent(new Event('input',{bubbles:true}))
   await new Promise(resolve => setTimeout(resolve,1000))
   if (q('article') || q('#send').disabled || q('#model').value!==model || q('#effort').value!==effort) throw Error('Expected a fresh pinned chat')
+  const rust = !!window.ionDesktop
   const samples = []
   let active = false, previous = '', hidden = document.hidden
   const start = performance.now()
@@ -29,6 +35,7 @@ async () => {
     const ms = Math.round(performance.now()-start)
     hidden ||= document.hidden
     if (ms > 120000) throw Error('No completed turn within two minutes')
+    if (rust && q('.activity-group details[open]')) throw Error('Activity opened during streaming')
     if (q('#send.running')) active = true
     const node = q('article:last-child > .reply .answer')
     const text = node?.getClientRects().length ? node.innerText.trim().replace(/\s+/g,' ') : ''
@@ -41,7 +48,7 @@ async () => {
     const trace = samples.filter(s=>s[2]).map(([t,n])=>[t,n])
     const gaps = trace.slice(1).map(([t],i)=>t-trace[i][0]).sort((a,b)=>a-b)
     const percentile = p => gaps[Math.ceil(gaps.length*p)-1] ?? null
-    return {model,effort,hidden,firstTextMs:samples[0][0],firstAnswerMs:trace[0][0],lastTextMs:trace.at(-1)[0],
+    return {model,effort,hidden,timerSamples,firstTextMs:samples[0][0],firstAnswerMs:trace[0][0],lastTextMs:trace.at(-1)[0],
       totalMs:ms,updates:trace.length,medianGapMs:percentile(.5),p95GapMs:percentile(.95),maxGapMs:percentile(1),trace}
   }
 }

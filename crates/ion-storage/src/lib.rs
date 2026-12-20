@@ -1,3 +1,5 @@
+mod generation;
+pub mod v3;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -45,6 +47,25 @@ fn private_file(path: &Path, exclusive: bool) -> Result<File> {
 
 impl Store {
     pub fn open(home: &Path) -> Result<Self> {
+        // A v3 rehearsal or activated generation must never look like an empty
+        // v2 home, even when its manifest is damaged or a dangling link.
+        for marker in [
+            "pending-migration.json",
+            "active-profile.json",
+            "v3",
+            "ion.sqlite3",
+        ] {
+            match home.join(marker).symlink_metadata() {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                Err(e) => return Err(err(e)),
+                Ok(_) => {
+                    return Err(
+                        "Reserved profile or database directory. Use the original v2 home or inspect the staged copy."
+                            .into(),
+                    );
+                }
+            }
+        }
         let dir = home.join("v2");
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);

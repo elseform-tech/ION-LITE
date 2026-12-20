@@ -5,5 +5,9 @@ resolver = "3"
 [profile.dev]
 debug = 0
 
+# Keep the bundled SQLite integrity checks fast in desktop rehearsals.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 2
+
 [profile.release]
 strip = true

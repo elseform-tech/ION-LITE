@@ -4,6 +4,14 @@ ION-Lite is a local-first desktop app for coordinating a project’s Chief, work
 
 [Desktop development](docs/desktop-development.md) · [Technical handbook](docs/refactoring/walkthrough.html) · [Architecture](docs/refactoring/architecture.md) · [Progress and release gates](docs/refactoring/progress.md)
 
+**Storage status.** The default desktop and release builds use six-table SQLite v2. Debug builds can run the [13-table v3 design](docs/refactoring/data-model.md) on a fresh disposable profile or [rehearse migration from a frozen synthetic source](docs/desktop-development.md#rehearse-a-migrated-v3-desktop). The [v3 overview](docs/desktop-development.md#v3-history-paging) initially shows up to 50 active and 50 archived chats per project. Opening a chat loads its newest 10 turns and their jobs, with earlier turns available on demand. Activity stays collapsed until opened and pages in groups of 100. Search includes unloaded chats. The [offline rollback rehearsals](docs/desktop-development.md#offline-rollback-rehearsal) verify compatible metadata edits with the archived Electron and v2 readers. The [v3 recovery rehearsal](docs/desktop-development.md#debug-snapshot-recovery-rehearsal) reconciles later deletions before showing history and tests chat metadata edits after primary database loss. Neither mode switches your default profile or provides production restore or automatic downgrade. See [storage checks](docs/desktop-development.md#check-v3-staging) and [the 16 open gates](docs/refactoring/progress.md#database-readiness). The standalone Ion CLI remains deferred.
+
+## Working with departments
+
+Choose a department from the `@` picker to request one representative, or select **Include everyone** beside its chip to require each member. Open **Team** to see assignment counts and dependencies, then select a task to read its report. [Team guide](docs/refactoring/ui-ux.md#calling-an-ion-or-a-department)
+
+**V3 Lab only.** [Department memory](docs/refactoring/department-memory.md) is account-gated and off by default. Opt in through **Memory** for manual notes or automatic observations of local project markers. The first project opt-in upgrades the lab database from v3 to [v4](crates/ion-storage/migrations/004.sql) with 16 tables. Turning memory off leaves v4 in place. The v3-only rollback and recovery tools refuse upgraded databases. The standard desktop stays on v2.
+
 ## Run locally
 
 Install the [platform prerequisites](docs/desktop-development.md#set-up). Use Node 24, npm and stable Rust. To try the app without a model account, run these commands from the repository root and open the sample folder printed by the script.
@@ -18,6 +26,26 @@ ION_HOME="$scratch/profile" ION_ACP_EXECUTABLE="$PWD/tests/fixtures/agent.mjs" n
 ```
 
 For real Codex sessions, use `npm start` with a signed-in account. Model requests use account quota. Use disposable projects while the [migration and restore checks](docs/refactoring/migration.md) remain open. Import only a copy of Electron history into an empty profile.
+
+## Customize Chief
+
+Open the pencil beside Ion. **Style** previews a shape, accent, headwear, eyewear, face and seasonal decorations. Choose one item per group and use the crossed circle to clear one accessory. **Profile** contains the name, instructions, personality, animation and chat bubble settings. Choose **Save changes** to keep your selections on this device. Closing without saving cancels the preview.
+
+## Dictation
+
+Select the composer microphone to start, then select it again to finish. Pause and resume speaking as needed. Completed phrases stay in the editable draft, including repetitions. There is no recording timer. Dictation continues past 32,000 characters, but each message you send must fit that limit. Split longer drafts before sending.
+
+Press Escape while listening to restore the previous text and selection. Switching chats or projects, opening Team, Customize or Settings, hiding the page, editing or sending also stops capture. On macOS, grant Microphone and Speech Recognition access and use a language supported for on-device recognition.
+
+### Linux dictation
+
+Linux packages include a native Rust helper, the [Vosk](https://alphacephei.com/vosk/) speech engine and a small US English model. Install the `.deb` with your package manager so it resolves system audio dependencies. Choose your default microphone in Sound settings and click the composer microphone. English dictation works offline on first use. It requires no Python environment, account or model download.
+
+Ion loads the speech engine only when you start dictating and releases it after you stop. Audio stays local. Review the text before sending it to the agent.
+
+An existing [Vosk model](https://alphacephei.com/vosk/models) at `~/.local/share/ion-lite/dictation/model` takes precedence. Move that directory aside to return to bundled English. The app leaves previous models and virtual environments untouched.
+
+See [Linux speech packaging and benchmarks](docs/desktop-development.md#linux-speech-packaging-and-benchmarks) for build prerequisites and the virtual microphone test.
 
 ## Build and test
 

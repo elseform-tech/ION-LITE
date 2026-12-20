@@ -1,0 +1,164 @@
+:root {
+  --ion-accent: #588bf4;
+  --ion-color: color-mix(in srgb, var(--ion-accent) 46%, #42394b);
+  --ion-ring: light-dark(color-mix(in srgb, var(--ion-accent) 72%, #35294d), color-mix(in srgb, var(--ion-accent) 85%, white));
+  --ion-selection: color-mix(in srgb, var(--ion-accent) 20%, transparent);
+  /* Bound the lightest dark bubble and darkest light bubble for custom hues. */
+  --user-bubble: light-dark(color-mix(in srgb, var(--ion-accent) 23%, white), color-mix(in srgb, var(--ion-accent) 40%, #18151f));
+  --user-ink: light-dark(#202127, white);
+}
+:root[data-unmatched] {
+  --user-bubble: light-dark(#f0f0ef, #2a2c34);
+  --user-ink: var(--ink);
+}
+
+#personalize {
+  display:flex;
+  flex:1;
+  flex-direction:column;
+  min-height:0;
+  padding:0 20px;
+  --custom-action:color-mix(in srgb, var(--ion-accent) 40%, #151228);
+}
+#personalize .custom-fields {
+  flex:1;
+  min-height:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+  margin:0 -10px;
+  padding:14px 10px;
+  scroll-padding:12px;
+  scrollbar-width:thin;
+}
+#personalize :is(label,legend) { display:block; font-size:14px; font-weight:550; padding:0 }
+#personalize .custom-fields > * + * { margin-top:13px }
+#personalize :is(input:not([type]), select, textarea) {
+  display:block;
+  width:100%;
+  margin-top:7px;
+  padding:8px 11px;
+  border:1px solid var(--field-line);
+  border-radius:8px;
+  background:transparent;
+  font:inherit;
+  font-weight:400;
+  color:var(--ink);
+}
+#personalize textarea { min-height:74px; resize:vertical }
+#personalize fieldset { position:relative; border:none; margin:0; padding:0; min-width:0 }
+#personalize legend { float:left }
+#personalize :is(output,[data-slot] > span) { float:right; color:var(--secondary); font-size:13px }
+#personalize .custom-colors {
+  clear:both;
+  display:grid;
+  grid-template-columns:repeat(6, minmax(0,1fr));
+  justify-items:center;
+  padding:11px 0 4px;
+}
+#personalize :is([name=accent], .custom-wheel) {
+  position:relative;
+  appearance:none;
+  width:min(34px,76%);
+  aspect-ratio:1;
+  background:var(--swatch);
+  border-radius:50%;
+  margin:0;
+  cursor:pointer;
+  box-shadow:inset 0 0 0 1px #0001;
+}
+#personalize .custom-wheel { background:conic-gradient(#ffdc50,#ff6877,#ca6bff,#6099ff,#58dfb5,#d8ee59,#ffdc50) }
+#personalize [type=color] { position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer }
+#personalize :is([name=accent]:checked, .custom-colors:not(:has(:checked)) .custom-wheel) {
+  box-shadow:0 0 0 3px var(--surface), 0 0 0 5px var(--ion-ring);
+}
+#personalize .custom-wheel:focus-within, #personalize [name=accent]:focus-visible { outline:2px solid var(--ink); outline-offset:6px }
+#personalize [name=accent]:checked::after {
+  content:"";
+  position:absolute;
+  left:40%;
+  top:25%;
+  width:17%;
+  height:34%;
+  border:solid white;
+  border-width:0 2px 2px 0;
+  transform:rotate(45deg);
+  filter:drop-shadow(0 1px 1px #0005);
+}
+#personalize .custom-toggle { display:flex; align-items:center; justify-content:space-between; gap:8px }
+#personalize [role=switch] {
+  appearance:none;
+  flex:none;
+  width:39px;
+  height:22px;
+  padding:2px;
+  border-radius:16px;
+  margin:0;
+  cursor:pointer;
+  background:var(--field-line);
+}
+#personalize [role=switch]:checked { background:color-mix(in srgb, var(--ion-accent) 80%, #35294d) }
+#personalize [role=switch]::after {
+  content:"";
+  display:block;
+  width:18px;
+  height:18px;
+  border-radius:50%;
+  background:white;
+  box-shadow:0 1px 3px #0003;
+}
+#personalize [role=switch]:checked::after { transform:translateX(17px) }
+#personalize .custom-actions {
+  flex:none;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  padding:14px 0 16px;
+  border-top:1px solid var(--line);
+}
+#personalize [role=alert]:not(:empty) { flex-basis:100%; margin-bottom:8px; color:var(--secondary) }
+#personalize [role=alert]:empty { display:none }
+#personalize [data-reset] { color:var(--secondary); margin-left:-8px }
+#personalize [type=submit] { padding:8px 17px; color:white; background:var(--custom-action); font-weight:550 }
+#personalize [type=submit]:hover { filter:brightness(1.05) }
+
+#personalize select {
+  appearance:none; min-height:38px; padding-right:32px;
+  background:linear-gradient(45deg,transparent 42%,currentColor 43% 62%,transparent 63%) right 17px center / 5px 5px no-repeat,
+             linear-gradient(-45deg,transparent 42%,currentColor 43% 62%,transparent 63%) right 12px center / 5px 5px no-repeat;
+}
+
+#personalize textarea { resize:none; min-height:82px }
+
+.chief-preview {
+  display:grid; place-items:center; flex:none; margin:0 -10px;
+  height:clamp(78px,14vh,146px);
+  background:radial-gradient(ellipse closest-side,var(--ion-selection),transparent);
+}
+.chief-preview svg { height:clamp(76px,14vh,146px); width:auto }
+.chief-preview .chief-body { fill:var(--ion-color) }
+.chief-preview .ring path { stroke:var(--ion-ring) }
+.custom-tabs {
+  flex:none; display:flex; background:var(--hover); border-radius:11px; padding:3px;
+}
+.custom-tabs button { flex:1; font-weight:550; color:var(--secondary) }
+.custom-tabs [aria-pressed=true] { color:var(--ink); background:var(--surface); box-shadow:0 1px 4px #0002 }
+#personalize .choices {
+  clear:both; display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:6px; padding-top:6px;
+}
+#personalize .choices label {
+  display:grid; place-items:center; position:relative; border-radius:11px;
+  height:39px; background:light-dark(#f5f5f7,#2a2c34); color:var(--secondary);
+}
+.choices input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer }
+.choices svg { width:36px; height:30px; max-width:90%; pointer-events:none }
+.choices [value=shades] + svg, .choices [value=moustache] + svg {
+  filter:drop-shadow(0 0 1px light-dark(transparent,#fff9));
+}
+[data-slot=shape] .choices svg { width:27px }
+[data-slot=scene] .choices svg { width:25px }
+#personalize .choices label:hover { background:var(--hover) }
+#personalize .choices label:has(:checked) {
+  color:var(--ink); background:var(--ion-selection); box-shadow:inset 0 0 0 1.5px var(--ion-ring)
+}
+.choices label:has(:focus-visible) { outline:2px solid var(--ink); outline-offset:2px }

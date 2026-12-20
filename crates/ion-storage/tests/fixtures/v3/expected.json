@@ -1,0 +1,74 @@
+{
+  "projects":[
+    {
+      "project_id":"p1","profile_slot":1,"position":0,
+      "workspace_path":"/synthetic/northstar","workspace_key":"offline:p1","name":"Northstar",
+      "resource_mode":"auto","max_agents":12,"parallel_limit":6,
+      "preferences":{"version":1},"created_at":null,"updated_at":null
+    }
+  ],
+  "departments":[
+    {
+      "project_id":"p1","department_id":"d1","position":0,
+      "name":"Metrics","name_key":"metrics","purpose":"Measure latency",
+      "model_pin":null,"effort_pin":null,"promotion_key":null
+    }
+  ],
+  "members":[
+    {
+      "project_id":"p1","member_id":"research","position":0,"department_id":"d1",
+      "name":"Research","name_key":"research","kind":"research","role":"Read measurements",
+      "avatar_key":"research","is_reviewer":0,"model_pin":null,"effort_pin":null,"promotion_key":null
+    }
+  ],
+  "tasks":[
+    {
+      "task_id":"t1","project_id":"p1","position":0,"title":"Latency","archived":1,"pinned":0,
+      "last_read_seq":2,"last_activity_at":null,"created_at":null,"defaults":{"version":1}
+    }
+  ],
+  "sessions":[],
+  "turns":[
+    {
+      "turn_id":"u1","task_id":"t1","seq":1,"prompt":"Read latency",
+      "recipients":{"version":1,"items":[]},
+      "limits":{"version":1},
+      "access":"approval","route":"legacy","routing":{"version":1},
+      "phase":"terminal","outcome":"done","reason_code":null,
+      "review_requirement":"undetermined","review_state":"none","verification_policy":{"version":1},
+      "created_at":null,"started_at":null,"ended_at":null,"origin":"electron"
+    },
+    {
+      "turn_id":"u2","task_id":"t1","seq":2,"prompt":"Repeat",
+      "recipients":{"version":1,"items":[]},
+      "limits":{"version":1},
+      "access":"approval","route":"legacy","routing":{"version":1},
+      "phase":"terminal","outcome":"stopped","reason_code":null,
+      "review_requirement":"undetermined","review_state":"none","verification_policy":{"version":1},
+      "created_at":null,"started_at":null,"ended_at":null,"origin":"electron"
+    }
+  ],
+  "submissions":[],
+  "operations":[],
+  "jobs":[
+    {
+      "job_id":"j1","turn_id":"u1","seq":1,"dispatch_id":null,
+      "actor_key":"research","temporary":0,"kind":"worker",
+      "actor_snapshot":{"version":1,"name":"Research","role":"Read measurements","department":{"version":1,"id":"d1","name":"Metrics"}},
+      "routing":{"version":1},"assignment":"Read samples","access":"read_only","execution_scope":{"version":1},
+      "status":"done","report":"18 ms","error_code":null,"review_state":"none","review_summary":null,
+      "work_ref":null,"integration":"none","legacy_refs":null,"origin":"electron",
+      "queued_at":null,"started_at":null,"ended_at":null
+    }
+  ],
+  "job_dependencies":[],
+  "evidence":[],
+  "turn_events":[
+    {
+      "turn_id":"u1","event_seq":1,"event_id":"legacy:event:u1:1",
+      "job_id":null,"operation_id":null,"relates_to_id":null,
+      "kind":"message","actor_key":"chief","recorded_at":null,
+      "payload":{"version":1,"messageId":"legacy:event:u1:1","part":1,"channel":"final","text":"Median 18 ms","finalPart":true}
+    }
+  ]
+}

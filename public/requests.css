@@ -27,7 +27,7 @@
 }
 .request-body .addition { color:light-dark(#13653f, #9fe4ba); background:light-dark(#e2f5e9, #18372a) }
 .request-body .deletion { color:light-dark(#9f3333, #ffa6a3); background:light-dark(#ffe9e8, #492729) }
-.request-warning { color:light-dark(#864706, #ffce87); background:light-dark(#fff4dc, #3e301e); padding:7px 9px; border-radius:8px }
+.request-warning { color:var(--secondary); background:var(--subtle); padding:7px 9px; border-radius:8px }
 .request-body:has(.request-question) { max-height:172px }
 .request-cwd { font:12px/1.45 ui-monospace, monospace }
 .request-question > div { margin-bottom:4px; white-space:pre-wrap }
@@ -45,7 +45,7 @@
 }
 .request-actions { gap:4px; padding-block:6px; flex-wrap:wrap }
 .request-actions button { font-size:13px; padding:5px 11px; min-height:30px }
-.request-error:not(:empty) { font-size:12px; color:light-dark(#aa3636, #ffa2a2); padding:3px 12px }
+.request-error:not(:empty) { font-size:12px; color:var(--secondary); padding:3px 12px }
 .request-body label small { line-height:16px; color:light-dark(#465a7b, #becae3) }
 .request-body label:not(:has(:checked)) small { display:none }
 .request-body input:not([type=radio]):focus-visible { outline-offset:-2px }
@@ -57,7 +57,7 @@
 .command-summary p { margin:4px 0 0 }
 .command-summary > strong { display:block; font-size:14px; font-weight:550 }
 .command-body .request-target { font:12.5px/1.45 ui-monospace, monospace }
-.request-permissions { color:light-dark(#864706, #ffce87); font-weight:550 }
+.request-permissions { color:var(--secondary); font-weight:550 }
 .request-reason { color:light-dark(#5f626a, #b9becb) }
 .request-reason bdi { color:var(--ink) }
 .request-actions .request-command { color:light-dark(#3159ba, #a2bcff); margin-left:-6px; padding-inline:6px }

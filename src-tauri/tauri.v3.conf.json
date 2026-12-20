@@ -1,0 +1,5 @@
+{
+  "productName": "Ion Lite V3 Lab",
+  "identifier": "app.ionlite.desktop.v3lab",
+  "build": { "features": ["v3-package"] }
+}

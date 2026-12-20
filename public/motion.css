@@ -4,42 +4,30 @@
   initial-value: 34deg;
 }
 
-.ion-bot { pointer-events:none }
-.ion-bot:is(.sleeping,.waiting) { overflow:visible }
-.ion-bot > circle[fill="#202127"] { fill:light-dark(#202127, #576382) }
-.mood-mark { filter:drop-shadow(0 0 5px light-dark(white, #141519)) }
-.sleeping .mood-mark path { stroke:light-dark(#45587b, #b8cbf9) }
-.waiting .mood-mark path { stroke:light-dark(#9c5007, #ffc17b) }
-.waiting .mood-mark circle { fill:light-dark(#9c5007, #ffc17b) }
-#orbit .ion-bot, .ion-bot.working {
-  --delay: 0s;
-  --period: 5.4s;
-}
+.ion-bot { pointer-events:none; --delay:0s; --period:5.4s }
+.ion-bot > .chief-body { fill:light-dark(#202127, #576382) }
+.ion-bot .thought { display:none; fill:var(--surface); color:var(--ink) }
+.ion-bot .thought > :is(rect,circle) { stroke:var(--field-line); stroke-width:6 }
+:is(#mascot, #people .bot .face) .ion-bot { overflow:visible }
+:is(#mascot, #people .bot .face) .thought { display:inline }
 #orbit .moon:nth-of-type(1) svg, .bot:nth-child(2) svg { --delay: -2.7s; --period: 4.7s }
 #orbit .moon:nth-of-type(2) svg, .bot:nth-child(3) svg { --delay: -1.5s; --period: 5.9s }
 #orbit .moon:nth-of-type(3) svg, .bot:nth-child(4) svg { --delay: -4s; --period: 6.3s }
 #orbit .moon:nth-of-type(4) svg, .bot:nth-child(5) svg { --delay: -.6s; --period: 5s }
 
-:is(.moon, .bot, .option, .avatars label):is(:hover, :focus-visible, :active) .idle {
-  & .eyes { opacity: 0 }
-  & .grin { opacity: 1 }
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .typing circle { animation: ion-type 1.5s ease-in-out infinite }
-  .typing circle:nth-child(2) { animation-delay:.16s }
-  .typing circle:nth-child(3) { animation-delay:.32s }
-  .ion-bot.sleeping .mood-mark { animation: ion-doze 4s ease-in-out var(--delay,0s) infinite }
-  .ion-bot.waiting .mood-mark { animation: ion-ask 2.8s ease-in-out infinite }
   #orbit .ion-bot { animation: ion-float var(--period) ease-in-out var(--delay) infinite }
-  #orbit .gaze {
+  .ion-bot .gaze {
     transform: translate(var(--look-x, 0px), var(--look-y, 0px));
     transition: transform .24s ease-out;
   }
-  #orbit .idle .glance { animation: ion-curious 10s ease-in-out var(--delay) infinite }
-  #orbit .idle .eyes, .ion-bot.working .eyes { animation: ion-blink var(--period) ease-in-out var(--delay) infinite }
-  .ion-bot.working .glance { animation: ion-read 2.2s ease-in-out var(--delay) infinite }
-  /* Keep the hit area and float timeline stable as the greeting eases in and out. */
+  :where(#orbit,#mascot,#people,#handoffs,#live-team,.vista,.chief-preview) .ion-bot .glance { animation: ion-curious 10s ease-in-out var(--delay) infinite }
+  :where(#orbit,#mascot,#people,#handoffs,#live-team,.vista,.chief-preview) .ion-bot .eyes, .ion-bot.working .eyes {
+    animation: ion-blink var(--period) ease-in-out var(--delay) infinite;
+  }
+  .ion-bot.working .glance { animation: ion-read 4.8s ease-in-out var(--delay) infinite }
+  .ion-bot.sleeping .thought { animation: ion-doze 4s ease-in-out var(--delay) infinite }
+  .ion-bot.waiting .thought { animation: ion-ask 3.8s ease-in-out infinite }
   .ion-bot.idle { transition: rotate .2s ease-out, scale .2s ease-out }
   :is(.moon, .bot, .option, .avatars label):is(:hover, :focus-visible, :active) .idle {
     rotate: -8deg;
@@ -74,9 +62,9 @@
   74%, 85% { transform: translate(14px,5px) }
 }
 @keyframes ion-read {
-  0%, 48%, 100% { transform: translate(-15px,12px) scaleY(.85) }
-  37%, 83% { transform: translate(15px,12px) scaleY(.85) }
-  90% { transform: translate(8px,-6px) }
+  0%, 62%, 100% { transform: translate(0,0) }
+  9%, 34% { transform: translate(-10px,6px) }
+  39%, 53% { transform: translate(10px,6px) }
 }
 
 @keyframes ion-doze {
@@ -87,7 +75,8 @@
   0%, 24%, 100% { transform: translateY(0) }
   12% { transform: translateY(-15px) }
 }
-@keyframes ion-type {
-  0%, 40%, 100% { opacity:.5 }
-  20% { opacity:1 }
+
+@media (prefers-reduced-motion: reduce) {
+  .ion-bot .gaze { transform:none !important }
 }
+[data-static] .ion-bot .gaze { transform:none !important }

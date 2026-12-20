@@ -3,3 +3,5 @@
 /coverage/
 /corpus/dispatch/*
 !/corpus/dispatch/*.json
+/corpus/session_import/*
+!/corpus/session_import/*.json
