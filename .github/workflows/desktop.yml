@@ -70,6 +70,10 @@ jobs:
         timeout-minutes: 5
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
+            # The npm install leaves Electron's sandbox helper owned by the runner.
+            helper=node_modules/electron/dist/chrome-sandbox
+            sudo chown root:root "$helper"
+            sudo chmod 4755 "$helper"
             xvfb-run -a npm run test:ui
           else
             npm run test:ui
