@@ -38,7 +38,7 @@ struct Agent<'a> {
     session: Option<String>,
     text: String,
     approvals: bool,
-    prompt_timeout: u64,
+    deadline: Option<Instant>,
     mode: String,
     next: u64,
 }
@@ -125,7 +125,10 @@ impl<'a> Agent<'a> {
             session: None,
             text: String::new(),
             approvals: false,
-            prompt_timeout: c["promptTimeoutSeconds"].as_u64().unwrap_or(3600).min(3600),
+            deadline: c["requestTimeoutSeconds"]
+                .as_u64()
+                .or_else(|| c["setupTimeoutSeconds"].as_u64())
+                .map(|s| Instant::now() + Duration::from_secs(s.min(3600))),
             mode: String::new(),
             next: 0,
         };
@@ -182,12 +185,15 @@ impl<'a> Agent<'a> {
         if self.cancelled.load(Ordering::Acquire) {
             return Err("Cancelled".into());
         }
+        if self.deadline.is_some_and(|limit| Instant::now() >= limit) {
+            return Err(format!("ACP timeout at {method}"));
+        }
         self.send(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))?;
         let prompting = method == "session/prompt";
         let mut message_id = None::<String>;
         let mut total_bytes = 0;
-        let deadline =
-            Instant::now() + Duration::from_secs(if prompting { self.prompt_timeout } else { 60 });
+        let deadline = Instant::now() + Duration::from_secs(if prompting { 3600 } else { 60 });
+        let deadline = self.deadline.map_or(deadline, |limit| limit.min(deadline));
         loop {
             if self.cancelled.load(Ordering::Acquire) {
                 self.interrupt();
@@ -363,6 +369,17 @@ pub fn run(
     cancelled: &AtomicBool,
     callback: &mut dyn FnMut(Value) -> Value,
 ) -> Reply {
+    run_when_ready(config, cancelled, || Ok(true), callback)
+}
+
+/// Allow read-only setup to overlap routing. A closed gate drops the unprompted
+/// session and returns null. Never retry a failed or already submitted prompt.
+pub fn run_when_ready(
+    config: &Value,
+    cancelled: &AtomicBool,
+    ready_to_send: impl FnOnce() -> Result<bool, String>,
+    callback: &mut dyn FnMut(Value) -> Value,
+) -> Reply {
     let prompt = string(config, "prompt")?;
     let access = string(config, "access")?;
     let mode = match access {
@@ -387,8 +404,21 @@ pub fn run(
             return Err("Expected absolute stdio MCP command".into());
         }
     }
-    let mut agent = Agent::start(config, cancelled, callback)?;
+    let timer = Instant::now();
+    let trace = cfg!(debug_assertions) && std::env::var_os("ION_TRACE_LATENCY").is_some();
+    let mut first = None;
+    let mut observe = |event: Value| {
+        if trace
+            && first.is_none()
+            && event["params"]["update"]["sessionUpdate"] == "agent_message_chunk"
+        {
+            first = Some(timer.elapsed().as_millis());
+        }
+        callback(event)
+    };
+    let mut agent = Agent::start(config, cancelled, &mut observe)?;
     let info = agent.initialize()?;
+    let initialized = timer.elapsed().as_millis();
     let caps = &info["agentCapabilities"];
     let mut params = json!({"cwd":config["cwd"],"mcpServers":servers});
     if config["codexPath"].is_string() && !servers.as_array().unwrap().is_empty() {
@@ -401,15 +431,22 @@ pub fn run(
     } else {
         None
     };
-    if loading {
+    let setup_method = if loading {
         if bind && (scope.is_none() || scope.as_deref() != config["accountScope"].as_str()) {
             return Err("Cannot verify the original ACP account. Start a new session.".into());
         }
-        if caps["loadSession"] != true {
+        params["sessionId"] = json!(string(config, "sessionId")?);
+        // Ion already has local history. Avoid replay when the agent supports resume.
+        if caps["sessionCapabilities"]["resume"].is_object() {
+            "session/resume"
+        } else if caps["loadSession"] == true {
+            "session/load"
+        } else {
             return Err("Agent cannot load sessions".into());
         }
-        params["sessionId"] = json!(string(config, "sessionId")?);
-    }
+    } else {
+        "session/new"
+    };
     let mut options = vec![];
     for (key, id) in [("model", "model"), ("effort", "reasoning_effort")] {
         if !config[key].is_null() && config[key] != "" {
@@ -421,14 +458,7 @@ pub fn run(
     if initial {
         params["configOptions"] = json!(options);
     }
-    let mut setup = agent.call(
-        if loading {
-            "session/load"
-        } else {
-            "session/new"
-        },
-        params,
-    )?;
+    let mut setup = agent.call(setup_method, params)?;
     let sid = if loading {
         string(config, "sessionId")?
     } else {
@@ -458,6 +488,14 @@ pub fn run(
             return Err(format!("Agent did not confirm {id}"));
         }
     }
+    if config["requestTimeoutSeconds"].is_null() {
+        agent.deadline = None;
+    }
+    let ready = timer.elapsed().as_millis();
+    if !ready_to_send()? {
+        return Ok(Value::Null);
+    }
+    let submitted = timer.elapsed().as_millis();
     let result = agent.call(
         "session/prompt",
         json!({"sessionId":sid,"prompt":[{"type":"text","text":prompt}]}),
@@ -466,6 +504,15 @@ pub fn run(
         json!({"text":agent.text,"sessionId":sid,"stopReason":string(&result,"stopReason")?});
     if let Some(scope) = scope {
         answer["accountScope"] = Value::String(scope);
+    }
+    if trace {
+        let pid = agent.child.id();
+        drop(agent);
+        eprintln!(
+            "ION_PHASE {}",
+            json!({"pid":pid,"role":config["traceRole"],"initialized":initialized,
+            "ready":ready,"submitted":submitted,"firstChunk":first,"done":timer.elapsed().as_millis()})
+        );
     }
     Ok(answer)
 }

@@ -130,6 +130,8 @@ Choose one scenario per run. Append `--slim` to use the installed CLI in the Tau
 | Command | What it exercises |
 | --- | --- |
 | `node tools/visual-oracle.mjs --live-stream` | Measure 32 identical-format sentences at animation frames in a new chat. Require the exact final answer. |
+| `node tools/visual-oracle.mjs --live-team` | Create Revenue and Reliability, assign Research and QA, reconcile a revised ledger and merge outages. Verify the individual reports, overlap and Chief’s adjusted result. |
+| `ION_TEAM_CASE=capacity node tools/visual-oracle.mjs --live-team` | Create Demand and Resilience. Compute peak five-minute traffic and capacity after losing a zone, then verify the resulting spare capacity. |
 | `node tools/visual-oracle.mjs --live-department` | Create Performance, address the department and verify the sole custom member completed the read-only request in SQLite. Reopen the roster. |
 | `node tools/visual-oracle.mjs --live-temporary-department` | Request two temporary localization specialists, check separate file results, save the department and verify both permanent IDs after restart. |
 | `node tools/visual-oracle.mjs --live` | Check an arithmetic reply and an Engineering assignment that reads the seeded sample file. |
@@ -137,6 +139,17 @@ Choose one scenario per run. Append `--slim` to use the installed CLI in the Tau
 | `node tools/visual-oracle.mjs --schedule` | Check the exact [schedule solution](../tools/visual-oracle/schedule.mjs) including tie-breaking. Use `/usr/bin/sqlite3` to confirm one completed read-only Engineering assignment. |
 
 For the live Electron comparison, follow [Compare with Electron](#compare-with-electron), then run `"$ION_ELECTRON_ROOT/node_modules/.bin/electron" tools/live-electron.cjs`. Both versions use [the same renderer probe](../tools/visual-oracle/live-stream.js) with GPT-6.3 Astra and low effort. Keep Tauri on the bundled runtime for matching CLI versions. Alternate the order across pairs, keep each window visible and compare the `ION_METRICS` records. The timing starts on Send and includes each app’s normal routing. Only answer text matching the expected prefix contributes to the trace. Frame samples approximate visible text, without measuring physical display paint or separating provider time from host processing.
+
+For the department runs use the same [workloads](../tools/visual-oracle/team-workload.mjs) and [UI driver](../tools/visual-oracle/live-team.js) on both hosts. After setting `ION_ELECTRON_ROOT`, repeat the two Tauri commands above with their Electron counterparts in reverse order.
+
+```sh
+"$ION_ELECTRON_ROOT/node_modules/.bin/electron" tools/live-electron.cjs --live-team
+ION_TEAM_CASE=capacity "$ION_ELECTRON_ROOT/node_modules/.bin/electron" tools/live-electron.cjs --live-team
+```
+
+Record only successful `ION_METRICS` pairs. Keep failed attempts separately and report why they failed. The team driver checks two concurrent, completed read-only jobs against the persisted turn, the pinned settings and expected text in the UI. Compare first worker text (`firstWorkerMs`), first matching Chief answer prefix (`firstFinalMs`) and completion (`endMs`) separately. Earlier Chief narration can appear while workers start.
+
+The live Tauri driver enables `ION_TRACE_LATENCY` in debug builds. Each `ION_PHASE` line reports milliseconds from that ACP process’s own start for initialization, session readiness, prompt submission, first message chunk and completion. Concurrent rows overlap. First chunk may be progress and differs from the first visible answer. The phase trace omits prompt text and account identifiers.
 
 ## Rehearse a history import
 

@@ -20,7 +20,8 @@ assert.equal(pkg.version,'0.1.0')
 assert.ok(!process.argv.some(arg=>arg.startsWith('--project=')),'Only the disposable project is allowed')
 const executable = join(checkout,'src-tauri/runtime/bin/codex')
 fs.accessSync(executable,fs.constants.X_OK)
-const source = fs.readFileSync(join(__dirname,'visual-oracle/live-stream.js'),'utf8')
+const team = process.argv.includes('--live-team')
+let source = fs.readFileSync(join(__dirname,team?'visual-oracle/live-team.js':'visual-oracle/live-stream.js'),'utf8')
 const home = fs.realpathSync(fs.mkdtempSync(join(tmpdir(),'ion-live-electron-')))
 process.env.ION_HOME = home
 app.getAppPath = () => root
@@ -34,9 +35,13 @@ async function measure(win) {
     if (Date.now()>=deadline) throw Error('Catalog unavailable. Check the bundled Codex login and model access.')
     await wait(50)
   }
-  const result = await js(`(${source}\n)('live-stream')`)
+  const result = await js(`(${source}\n)('${team?'live-team':'live-stream'}')`)
   const [project] = JSON.parse(fs.readFileSync(join(home,'projects.json'),'utf8'))
   const turn = project.tasks[0].turns.at(-1)
+  if (team) {
+    const {verify}=await import('./visual-oracle/team-workload.mjs')
+    verify(result,turn,turn.jobs)
+  }
   assert.equal(turn.status,'done','The original Electron turn did not complete successfully')
   console.log('ION_METRICS '+JSON.stringify(result))
   app.quit()
@@ -46,6 +51,11 @@ async function start() {
   console.error('Live Electron benchmark uses the signed-in account and consumes model quota.')
   const cwd = join(home,'Northstar')
   fs.mkdirSync(cwd)
+  if (team) {
+    const {seed}=await import('./visual-oracle/team-workload.mjs')
+    const data=seed(cwd)
+    source=source.replace('const task = null',()=> 'const task = '+JSON.stringify(data))
+  }
   fs.writeFileSync(join(home,'server.json'),JSON.stringify({executable}),{mode:0o600})
   const {update} = await original('server.mjs')
   update('/api/project',{cwd})

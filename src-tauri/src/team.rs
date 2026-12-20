@@ -2,7 +2,14 @@ use crate::{dispatch, state::*};
 use ion_mcp::Binding;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, path::PathBuf, sync::Mutex};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 fn tool(name: &str, description: &str, keys: &[&str]) -> Value {
     let mut fields = json!({});
@@ -12,7 +19,7 @@ fn tool(name: &str, description: &str, keys: &[&str]) -> Value {
     json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":fields,"required":keys,"additionalProperties":false}})
 }
 
-pub fn bind(run: &Run, item: &Value) -> Result<Option<Binding>, String> {
+pub fn bind(run: &Run, item: &Value, active: Arc<AtomicBool>) -> Result<Option<Binding>, String> {
     if item["review"] == true {
         return Ok(None);
     }
@@ -55,6 +62,9 @@ pub fn bind(run: &Run, item: &Value) -> Result<Option<Binding>, String> {
         &helper,
         tools,
         move |name, args, revoked| {
+            if !active.load(Ordering::Acquire) {
+                return Err("Assignment not active".into());
+            }
             if run.stopped() {
                 return Err("Stopped".into());
             }

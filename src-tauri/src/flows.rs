@@ -160,6 +160,75 @@ fn run_workflow(
 }
 
 #[test]
+fn pinned_direct_edit_discards_unprompted_coordinator() {
+    let turn = pinned_routing("Test pinned edit", false);
+    assert_eq!(turn["status"], "done");
+    assert_eq!(turn["text"], "Direct edit selected");
+}
+
+#[test]
+fn pinned_edit_survives_failed_coordinator_setup() {
+    let turn = pinned_routing("Test pinned setup failure", false);
+    assert_eq!(turn["status"], "done");
+    assert_eq!(turn["text"], "Direct edit selected");
+}
+
+#[test]
+fn pinned_review_requirement_overrides_direct_and_survives_restart() {
+    let turn = pinned_routing("Test pinned review", true);
+    assert_eq!(turn["status"], "partial");
+    assert_eq!(turn["text"], "No review supplied");
+}
+
+fn pinned_routing(prompt: &str, review: bool) -> Value {
+    let (home, state, project) = fixture();
+    let cwd = home.0.join("work").canonicalize().unwrap();
+    if prompt == "Test pinned setup failure" {
+        fs::write(cwd.join("fail-setup"), "").unwrap();
+    }
+    let run = {
+        let mut d = state.lock().unwrap();
+        d.connection["codexPath"] = json!(cwd.join("fixture-codex"));
+        let data = json!({"project":project,"prompt":prompt,"access":"approval",
+            "model":"gpt-6.3-sol","effort":"high"});
+        let task = d.command("/api/turn", &data).unwrap();
+        Run::begin(&state, &mut d, text(&project), text(&task)).unwrap()
+    };
+    run.finish(turns::execute(&run));
+    drop(run);
+    let desktop = Arc::into_inner(state).unwrap().into_inner().unwrap();
+    let config = desktop.connection.clone();
+    drop(desktop);
+    let reopened = Desktop::open(&home.0, config).unwrap();
+    let turn = &reopened.projects[0]["tasks"][0]["turns"][0];
+    assert_eq!(turn["reviewRequired"], review, "{turn}");
+    assert_eq!(turn["direct"], !review);
+    assert_eq!(turn["jobs"], json!([]));
+    let log = fs::read_to_string(cwd.join("routing.log")).unwrap();
+    let mut actual: Vec<_> = log.lines().collect();
+    let mut expected = vec![
+        "launch",
+        "launch",
+        "prepare router read-only gpt-6.3-sol low",
+        "prepare chief read-only gpt-6.3-sol high",
+        "prompt router read-only",
+    ];
+    if review {
+        expected.push("prompt chief read-only");
+    } else {
+        expected.extend([
+            "launch",
+            "prepare chief workspace-write gpt-6.3-sol high",
+            "prompt chief workspace-write",
+        ]);
+    }
+    actual.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(actual, expected);
+    turn.clone()
+}
+
+#[test]
 fn one_time_permissions() {
     for (decision, answer) in [("decline", "Denied"), ("accept", "Approved")] {
         let turn = workflow("Test approval", "approval", Some(decision));

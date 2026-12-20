@@ -14,20 +14,31 @@ def chunk(text):
     send(method="session/update",params=dict(sessionId="s",update=dict(sessionUpdate="agent_message_chunk",content=dict(type="text",text=text))))
 req=read()
 assert req["method"]=="initialize" and req["params"]["protocolVersion"]==1
-reply(dict(protocolVersion=1,agentInfo=dict(name="fixture",version="1"),agentCapabilities=dict(auth=dict(status={}),loadSession=True,sessionCapabilities=dict(options={}))))
+resume=case.startswith("resume")
+caps=dict(auth=dict(status={}),loadSession=case!="resume-only",sessionCapabilities=dict(options={}))
+if resume: caps["sessionCapabilities"]["resume"]={}
+reply(dict(protocolVersion=1,agentInfo=dict(name="fixture",version="1"),agentCapabilities=caps))
 req=read()
 if req["method"]=="auth/status":
     assert req["params"]=={}
     reply(json.loads(sys.argv[2]))
     req=read()
-assert req["method"]==("session/load" if case=="load" else "session/new")
+assert req["method"]==("session/resume" if resume else "session/load" if case=="load" else "session/new")
 p=req["params"]
-assert p["mcpServers"][0]["name"]=="ion"
+if resume or case=="load": assert p["sessionId"]=="s"
+assert p["mcpServers"]==[dict(name="ion",command="/bin/false",args=[],env=[])]
+if resume: assert p["_meta"]["mcpStartupAwaitTimeoutMs"]==10000
 opts={x["configId"]:x["value"] for x in p["configOptions"]}
 assert opts==dict(model="m",reasoning_effort="low",mode="workspace-write")
-if case=="unsafe": opts["mode"]="agent"
+if case=="resume-error":
+    send(id=req["id"],error=dict(code=-32603,message="failed"))
+    sys.exit(0)
+if case in ("unsafe","resume-unsafe"): opts["mode"]="agent"
 if case=="load": chunk("history")
-reply(dict(configOptions=[dict(id=k,currentValue=v) for k,v in opts.items()],**({} if case=="load" else dict(sessionId="s"))))
+result=dict(configOptions=[dict(id=k,currentValue=v) for k,v in opts.items()])
+if case=="resume-wrong": result["sessionId"]="another"
+elif not resume and case!="load": result["sessionId"]="s"
+reply(result)
 req=read()
 assert req["method"]=="session/prompt" and req["params"]["sessionId"]=="s"
 chunk("one")
@@ -45,15 +56,18 @@ reply(dict(stopReason="end_turn"))
 fn config(case: &str) -> Value {
     let mut c = json!({"executable":"/usr/bin/env","args":["python3","-c",SCRIPT,case],"cwd":std::env::temp_dir(),
         "model":"m","effort":"low","access":"approval","prompt":"test","mcpServers":[{"name":"ion","command":"/bin/false","args":[],"env":[]}]});
-    if case == "load" {
+    if case == "load" || case.starts_with("resume") {
         c["sessionId"] = json!("s");
+    }
+    if case.starts_with("resume") {
+        c["codexPath"] = json!("/bin/false");
     }
     c
 }
 
 #[test]
 fn stream_and_authorize_once() {
-    for case in ["new", "load", "deny"] {
+    for case in ["new", "load", "resume", "resume-only", "deny"] {
         let mut events = vec![];
         let result=run(&config(case),&AtomicBool::new(false),&mut |e|{
             events.push(e["method"].clone());
@@ -74,14 +88,16 @@ fn stream_and_authorize_once() {
     }
 }
 #[test]
-fn rejects_mode_substitution() {
-    assert!(run(
-        &config("unsafe"),
-        &AtomicBool::new(false),
-        &mut |_| panic!()
-    )
-    .unwrap_err()
-    .contains("confirm mode"));
+fn rejects_invalid_setup_without_retrying_load() {
+    for (case, expected) in [
+        ("unsafe", "confirm mode"),
+        ("resume-unsafe", "confirm mode"),
+        ("resume-wrong", "Unexpected session identity"),
+        ("resume-error", "session/resume failed"),
+    ] {
+        let err = run(&config(case), &AtomicBool::new(false), &mut |_| panic!()).unwrap_err();
+        assert!(err.contains(expected), "{case}: {err}");
+    }
 }
 #[test]
 fn sends_cancel_before_reaping() {
@@ -153,17 +169,19 @@ fn bound_sessions_require_the_same_single_active_account() {
     let scope = fresh["accountScope"].clone();
     assert_eq!(scope.as_str().unwrap().len(), 64);
     assert!(!fresh.to_string().contains("example"));
-    assert_eq!(
-        execute("load", status.clone(), scope.clone()).unwrap(),
-        fresh
-    );
-    assert!(execute("load", status.clone(), Value::Null).is_err());
-    for key in ["organization", "email"] {
-        let mut changed = status.clone();
-        changed["accounts"][0][key] = json!("changed");
-        assert!(execute("load", changed, scope.clone())
-            .unwrap_err()
-            .contains("original ACP account"));
+    for method in ["load", "resume"] {
+        assert_eq!(
+            execute(method, status.clone(), scope.clone()).unwrap(),
+            fresh
+        );
+        assert!(execute(method, status.clone(), Value::Null).is_err());
+        for key in ["organization", "email"] {
+            let mut changed = status.clone();
+            changed["accounts"][0][key] = json!("changed");
+            assert!(execute(method, changed, scope.clone())
+                .unwrap_err()
+                .contains("original ACP account"));
+        }
     }
     for unknown in [
         json!({"state":"authenticated","accounts":[account,account]}),

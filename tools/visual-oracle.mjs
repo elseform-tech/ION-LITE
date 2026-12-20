@@ -11,12 +11,13 @@ if (process.platform !== 'darwin') throw Error('Requires macOS WebKit')
 const args = process.argv.slice(2)
 const modes = args.filter(flag=>flag!=='--slim')
 const mode = modes[0]?.slice(2)
-const supported = ['smoke','stream','smooth','department','live','live-stream','challenge','schedule','live-department','live-temporary-department']
+const supported = ['smoke','stream','smooth','department','live','live-stream','live-team','challenge','schedule','live-department','live-temporary-department']
 if (modes.length>1 || (modes.length && (!modes[0].startsWith('--') || !supported.includes(mode)))) {
   throw Error('Choose a single visual scenario, optionally with --slim')
 }
 const schedule = mode==='schedule'
 const challenge = schedule || mode==='challenge'
+const team = mode==='live-team'
 const liveStream = mode==='live-stream'
 const department = mode?.endsWith('department') ? mode : null
 const live = challenge || mode?.startsWith('live')
@@ -32,7 +33,13 @@ const diff = join(out,'diff')
 const project = join(out,'Northstar')
 mkdirSync(project)
 let script = resolve(smoke ? 'tools/visual-oracle/smoke.js' : 'tools/visual-oracle/states.js')
-if (department) script = resolve('tools/visual-oracle/department.js')
+if (team) {
+  const {seed}=await import('./visual-oracle/team-workload.mjs')
+  const data=seed(project)
+  const source=readFileSync('tools/visual-oracle/live-team.js','utf8')
+  script=join(out,'team.js')
+  writeFileSync(script,source.replace('const task = null',()=> 'const task = '+JSON.stringify(data)))
+} else if (department) script = resolve('tools/visual-oracle/department.js')
 else if (liveStream) script = resolve('tools/visual-oracle/live-stream.js')
 else if (challenge) {
   const {seed} = await import(schedule ? './visual-oracle/schedule.mjs' : './visual-oracle/challenge.mjs')
@@ -46,7 +53,7 @@ if (live) {
   if (department==='live-temporary-department') {
     writeFileSync(join(project,'fr.txt'),'bleu-714\n')
     writeFileSync(join(project,'de.txt'),'gruen-285\n')
-  } else if (!challenge && !liveStream) writeFileSync(join(project,'sample.txt'), 'olive-48391\n')
+  } else if (!team && !challenge && !liveStream) writeFileSync(join(project,'sample.txt'), 'olive-48391\n')
 }
 if (!smoke) run('clang', ['-fobjc-arc','tools/visual-oracle/diff.m','-framework','AppKit','-o',diff])
 run('clang', ['-fobjc-arc','-c','tools/visual-oracle/capture.m','-o',object])
@@ -56,16 +63,23 @@ const windows = [{...config.app.windows[0], height:787, incognito:true}]
 run('cargo', ['rustc','--offline','-p','ion-lite','--bin','ion-lite',...(args.includes('--slim') ? ['--features','slim'] : []),'--','--cfg','ion_visual_oracle',
   '-C','link-arg='+object], {env:{...process.env, TAURI_CONFIG:JSON.stringify({app:{windows}})}})
 const launch = (state,reopen=false) => run(resolve(process.env.CARGO_TARGET_DIR || 'target','debug/ion-lite'), reopen ? [] : ['--project='+project], {
-  timeout:challenge ? 420000 : live ? 240000 : smoke ? 90000 : 45000, killSignal:'SIGKILL',
-  env:{PATH:process.env.PATH, HOME:live ? process.env.HOME : out, TMPDIR:out, ION_HOME:join(out,'profile'),
+  timeout:challenge || team ? 420000 : live ? 240000 : smoke ? 90000 : 45000, killSignal:'SIGKILL',
+  env:{ION_TRACE_LATENCY:live ? "1" : undefined,PATH:process.env.PATH, HOME:live ? process.env.HOME : out, TMPDIR:out, ION_HOME:join(out,'profile'),
     ...(live ? {ION_LIVE:challenge || liveStream ? 'challenge' : 'basic',CODEX_HOME:process.env.CODEX_HOME} : {ION_ACP_EXECUTABLE:fixture}), ION_CAPTURE_DIR:out, ION_CAPTURE_SCRIPT:script,
     ...(smoke ? {ION_SMOKE:state} : {})}
 })
-launch(department || (streaming ? mode : '1'))
-if (department) {
+launch(department || (streaming || team ? mode : '1'))
+if (department || team) {
   const report = name => JSON.parse(readFileSync(join(out,name+'.json'),'utf8'))
-  const {jobId,...created} = report(department)
   const rows = table => JSON.parse(execFileSync('/usr/bin/sqlite3',['-readonly','-json',join(out,'profile/v2/ion.sqlite3'),'SELECT body FROM '+table],{encoding:'utf8'})).map(row=>JSON.parse(row.body))
+  if (team) {
+    const {verify}=await import('./visual-oracle/team-workload.mjs')
+    const result=report('live-team')
+    verify(result,rows('turns')[0],rows('jobs'))
+    console.log('ION_METRICS '+JSON.stringify(result))
+    process.exit(0)
+  }
+  const {jobId,...created} = report(department)
   if (department==='live-department') {
     const jobs = rows('jobs')
     assert.equal(jobs.length,1)

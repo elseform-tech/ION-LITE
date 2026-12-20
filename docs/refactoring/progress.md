@@ -42,6 +42,60 @@ Use [the development guide](../desktop-development.md#check-the-active-checkout)
 
 ## Run evidence
 
+### Alpha 4 · 20 December 2026 · macOS arm64
+
+#### Why the first answer took so long
+
+A traced alpha 3 run spent 5.036 s routing, 1.428 s preparing Chief and 2.277 s waiting for Chief’s first message chunk. Another 38 ms elapsed across the remaining host and UI work before the matching text appeared at 8.779 s. The largest avoidable delay was starting the read-only coordinator only after the router finished.
+
+Fresh Codex chats with both model and effort pinned now prepare the read-only session during classification. In the three measured runs it took 1.610–2.046 s and was ready before classification finished each time. The router uses a shorter request, low effort where supported and a 20 s overall budget. In automatic selection it still picks from compatible options before Chief starts. Explicit department mentions already skipped classification on Tauri.
+
+Chief cannot submit a prompt or execute an Ion tool until the routing decision is saved. An approved direct edit discards the read-only session and starts a separate author. Required review overrides direct mode. Speculative setup has its own 20 s limit. A failed setup can still delay a direct edit up to that limit. The regression tests check early dispatch denial, independent review, a setup failure and exactly one answer prompt. Reusable sessions can use ACP resume with matching account scope and advertised support. That path was tested with a protocol fixture and has no live timing claim.
+
+#### Matched live runs
+
+The [reproduction steps](../desktop-development.md#opt-in-live-codex-checks) use Electron 0.1.0 at `93d2cf9` and the Tauri development host on the same Mac with fresh disposable projects, the same signed-in account, Codex 0.178.0 and GPT-6.3 Astra at low effort. Timing starts at Send and samples the visible DOM on animation frames. It includes routing, provider, network and host costs. The timings do not measure physical display paint or isolate model inference. See the local replay in `dist/tauri/checks/ttft/index.html`.
+
+| Identical 1,887-character paragraph | Electron | Tauri |
+| --- | ---: | ---: |
+| First matching text, pair 1 (Tauri first) | 9.032 s | 7.914 s |
+| First matching text, pair 2 (Electron first) | 8.646 s | 6.095 s |
+| First matching text, pair 3 (Tauri first) | 9.044 s | 7.177 s |
+| Median first matching text | 9.032 s | 7.177 s |
+| Median full text | 17.124 s | 15.225 s |
+| Median completion | 17.525 s | 15.295 s |
+| Median updates | 21 | 28 |
+| Typical gap between updates | 400 ms | 316 ms |
+| Median per-run p95 gap | 417 ms | 380 ms |
+
+All six responses matched. Median time to first answer fell by 1.855 s (20.5%) versus Electron. The first matched Tauri text arrived 28–38 ms after its first ACP message chunk. This small sample does not predict speedups for automatic selection, direct edits, other models or release binaries.
+
+#### Cross-department work
+
+The shared driver created departments through People, selected both mentions, and pinned Chief, Research and QA. Each app completed two verified read-only assignments per scenario with overlapping intervals. First worker measures text from either worker. Chief’s initial progress message is excluded from the final-answer time.
+
+| Scenario and host | Dispatch visible | First worker text | First final answer text | Complete | Worker overlap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Revenue + Reliability · Electron | 14.629 s | 23.478 s | 27.109 s | 27.911 s | 9.272 s |
+| Revenue + Reliability · Tauri | 9.856 s | 14.556 s | 23.006 s | 23.256 s | 10.414 s |
+| Demand + Resilience · Tauri | 9.619 s | 13.637 s | 22.921 s | 23.021 s | 11.448 s |
+| Demand + Resilience · Electron | 13.428 s | 21.892 s | 25.527 s | 25.927 s | 8.873 s |
+
+- Revenue reconciled duplicate and revised ledger entries to 29 posted rows and 73,710 net cents. Reliability clipped and merged outages to 14 runs totaling 346 minutes. Both Chiefs returned 59,578 adjusted cents.
+- Demand found a five-minute peak of 492 requests. Resilience found 369 units per minute after losing the largest active zone. Both Chiefs returned 1,353 spare units.
+- One pair per workload. The differences include the hosts’ existing orchestration behavior. An earlier Electron pilot used a different worker model and was excluded. After adding startup safeguards, separate Tauri confirmations reached the paragraph at 7.146 s and completed Revenue + Reliability in 25.256 s with both reports correct. These unpaired checks are outside the tables.
+
+#### Verification and local packages
+
+The workspace suite passed 53 tests with two opt-in checks ignored. Formatting, Clippy on both variants, lint, type checking and all 16 Electron project command comparisons passed. Native checks covered chat, cancellation, permissions, refusal, dispatch, history and department persistence across restart. A separate scripted stream recorded 22 ms p95 frame spacing and zero scroll drift. The 14 Electron comparisons still show rendering differences. Against alpha 3, 12 captures were identical and each start view differed by 40 pixels at the input caret.
+
+Both local arm64 archives passed ZIP integrity, ad hoc signature checks after extraction, ACP initialization and two webview launches with a persisted project. Slim uses an external Codex install. The packaged smoke test makes no live request. These are local test builds without notarization.
+
+| Package | App | ZIP | SHA-256 of archive |
+| --- | ---: | ---: | --- |
+| Slim | 132.5 MiB | 43.6 MiB | `47fb39ca5d3e98d30e8affb089e490cf2003f8bbb5740fc251126d5150e48acf` |
+| Full | 473.4 MiB | 177.7 MiB | `ee2d6abdeb64e9a3fd2019242e4611b077cfe0cc97563142393c5f6965c54e98` |
+
 ### Alpha 3 · 20 December 2026 · macOS arm64
 
 At `ca840ce`, the Alpha 3 full and [Slim packages](../desktop-development.md#slim-package) passed archive integrity, strict ad hoc signature verification after extraction, real ACP initialization without a prompt, two synthetic catalog launches and a persisted-project check. Slim also passed a packaged discovery check with a disposable external login probe. The app staged under `dist/tauri/Ion Lite.app` is Slim. Both editions lack Developer ID signing and notarization.

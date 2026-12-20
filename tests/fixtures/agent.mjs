@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process'
 import assert from 'node:assert/strict'
-import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -13,6 +13,8 @@ const input = lines(process.stdin)
 const emit = message => send(process.stdout, message)
 const info = {name:'ion-fixture',version:'1.0.0'}
 let sessionId, server, mode
+const routingProbe = process.env.CODEX_PATH===join(process.cwd(),'fixture-codex')
+const trace = event => appendFileSync('routing.log',event+'\n')
 
 // Only the Rust test creates this private directory and passes its matching nonce.
 function requireWorkspace() {
@@ -95,11 +97,27 @@ for await (const line of input) {
   const {id,method,params:p} = JSON.parse(line)
   const reply = result => emit({id,result})
   if (method==='initialize') {
+    if (routingProbe) {
+      requireWorkspace()
+      trace('launch')
+    }
     reply({protocolVersion:1,agentInfo:info,authMethods:[],agentCapabilities:{loadSession:true,sessionCapabilities:{options:{}}}})
   } else if (method==='session/new' || method==='session/load') {
     sessionId = p.sessionId ?? randomUUID()
     mode = p.configOptions?.find(o=>o.configId==='mode')?.value
     server = p.mcpServers.find(s=>/^ion_[0-9a-f]{32}$/.test(s.name))
+    if (routingProbe) {
+      const option = key => p.configOptions.find(o=>o.configId===key)?.value
+      trace(['prepare',server?'chief':'router',mode,option('model'),option('reasoning_effort')].join(' '))
+      if (server && mode==='read-only') {
+        await assert.rejects(invoke('ion_dispatch',{operationId:'premature',assignments:[]}),/Assignment not active/)
+        writeFileSync('coordinator.ready','',{flag:'wx'})
+        if (existsSync('fail-setup')) {
+          emit({id,error:{code:-32603,message:'Coordinator setup failed'}})
+          continue
+        }
+      }
+    }
     const select = (id,category,values) => ({
       id,name:id,type:'select',category,
       currentValue:p.configOptions?.find(o=>o.configId===id)?.value ?? values[0],
@@ -115,7 +133,23 @@ for await (const line of input) {
     const prompt = wrapped.split('\nUser request:\n').at(-1)
     const assignment = wrapped.split('\nAssignment:\n')[1]
     let text = 'Counted archives'
-    if (wrapped.startsWith('ION_ROUTE\n')) {
+    if (routingProbe) {
+      const route = wrapped.startsWith('ION_ROUTE\n')
+      trace('prompt '+(route?'router':'chief')+' '+mode)
+      const review = prompt.includes('Test pinned review')
+      if (route) {
+        // A serial classifier cannot complete this handshake.
+        const deadline = Date.now()+5000
+        while (!existsSync('coordinator.ready')) {
+          assert.ok(Date.now()<deadline,'Coordinator did not start alongside classifier')
+          await new Promise(resolve=>setTimeout(resolve,10))
+        }
+        text = JSON.stringify({direct:true,reviewRequired:review})
+      } else {
+        assert.ok(wrapped.startsWith(review?'You are Chief, read-only coordinator':'You are Chief, sole author'))
+        text = review?'No review supplied':'Direct edit selected'
+      }
+    } else if (wrapped.startsWith('ION_ROUTE\n')) {
       text = JSON.stringify({direct:!wrapped.includes('Test temporary department'),reviewRequired:false})
     } else if (assignment?.startsWith('Check locale ')) {
       assert.equal(mode,'read-only')
