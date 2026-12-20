@@ -42,11 +42,50 @@ Use [the development guide](../desktop-development.md#check-the-active-checkout)
 
 ## Run evidence
 
+### Alpha 3 · 20 December 2026 · macOS arm64
+
+At `ca840ce`, the Alpha 3 full and [Slim packages](../desktop-development.md#slim-package) passed archive integrity, strict ad hoc signature verification after extraction, real ACP initialization without a prompt, two synthetic catalog launches and a persisted-project check. Slim also passed a packaged discovery check with a disposable external login probe. The app staged under `dist/tauri/Ion Lite.app` is Slim. Both editions lack Developer ID signing and notarization.
+
+| Package | Installed app | ZIP | Codex location |
+| --- | ---: | ---: | --- |
+| Electron 0.1.0 | 257.3 MiB | 115.4 MiB | External |
+| Tauri full | 473.3 MiB | 177.7 MiB | Bundled |
+| Tauri Slim | 132.3 MiB | 43.5 MiB | External |
+
+The Rust executable accounts for about 12 MiB. Slim keeps the pinned Node runtime (117 MiB), ACP adapter and notices. Sharing Codex, its code-mode host and ripgrep saves about 341 MiB in the app. A separate CLI installation still uses disk. No provider components were stripped or modified to achieve this reduction.
+
+| Local archive | SHA-256 |
+| --- | --- |
+| `Ion-Lite-0.2.0-alpha.3-slim-macos-arm64.zip` | `9396f0b142269d1a68d1ef39369528e6227f897022cd027cc17077017da643d9` |
+| `Ion-Lite-0.2.0-alpha.3-full-macos-arm64.zip` | `4bcfd949038c226c4f0c3c2c776fe77f4a88aabd0e3f55fe899a1bc536ee1812` |
+
+#### Real response timing
+
+The [shared probe](../../tools/visual-oracle/live-stream.js) measured three pairs in visible development webviews on the same Mac. The original source was Electron `93d2cf9`. Tauri used the alpha 2 host during alpha 3 development, before department changes. Both used the same Codex 0.178.0 executable and signed-in account, GPT-6.3 Astra at low effort, fresh temporary projects and one fixed 32-sentence prompt. The run order was Tauri/Electron, Electron/Tauri, Tauri/Electron. All six responses matched the expected 1,887 normalized characters. See [rerun instructions](../desktop-development.md#opt-in-live-codex-checks) and the local interactive replay in `dist/tauri/checks/live-stream/index.html`.
+
+| Median across three runs | Electron | Tauri |
+| --- | ---: | ---: |
+| Send to first answer text | 8.282 s | 9.239 s |
+| Send to all answer text | 16.363 s | 17.289 s |
+| Send to completion | 16.763 s | 17.389 s |
+| Answer updates | 21 | 28 |
+| Typical gap between updates | 400 ms | 317 ms |
+| Per-run p95 gap | 417 ms | 367 ms |
+
+Tauri showed more updates in every pair. Electron reached first text and completion earlier in two pairs. The sample shows smoother delivery once text begins and no reliable end-to-end speedup. Timing includes each host’s routing, system instructions, network and model variability. Animation-frame DOM samples do not measure screen paint. These runs cannot establish provider latency separately or predict another model, prompt or packaged build.
+
+#### Department checks
+
+- The four starter entries are individual Ions. The [native test](../../tools/visual-oracle/department.js) created Profiling with Engineering, added a custom Latency Analyst, selected a mention, renamed the department to Performance and moved Engineering back out. The mention retained its identity. With installed Codex 0.174.0 and the Slim development host, the only member returned a seeded file value and Chief relayed it. SQLite verified one completed read-only job for the requested department. The IDs and settings survived a cold restart.
+- The first live temporary department request failed because the model omitted the required `temp:` prefix on the group ID. The turn was incorrectly marked done. The tool schema and Chief brief now explain the shared ID. Rejected dispatches flag an incomplete turn. The rerun created Localization with separate French and German Editors. Both read-only workers returned the correct codes from separate fixtures. Saving the group created new permanent identities, verified after restart. See local screenshots in `dist/tauri/live/departments/`. No test roster was inserted into a personal project.
+- **Provider scope remains open.** During the failed temporary request the signed-in provider also searched its own memory file. Disposable Ion projects do not isolate the provider home. Use a dedicated test account and environment where stronger separation is required.
+- The workspace passed 50 Rust tests with two opt-in checks excluded, 16 reference commands, formatting, strict Clippy, lint, typecheck and workflow lint. The two new stdio tests cover rejection with zero jobs and persisted temporary membership. Native smoke passed. The Slim stress run streamed 12,203 characters with no scroll drift, 17 ms median frame interval and 21 ms p95. All 14 views retained the prior changed-pixel counts. Pixel differences remain. Hosted CI and signed release qualification remain open.
+
 ### Alpha 2 · 20 December 2026 · macOS arm64
 
 The local build on `codex/ion-lite-tauri` corresponds to `cd2798c`. Both `main` and `backup/ion-lite-electron-0.1.0` retain the original at `93d2cf9`. The external copy contains its source, tests and original packages. The rebuild keeps the reference screenshots and [comparison instructions](../desktop-development.md#compare-with-electron).
 
-**Local package.** The ad hoc signed `dist/tauri/Ion-Lite-0.2.0-alpha.2-macos-arm64.zip` has SHA-256 `cc687cd160c1874075bd1ca27e25b572e60dba21c39f0f6538636a794cbfa38b`. Archive integrity and strict signature verification passed after extraction. The extracted `dist/tauri/Ion Lite.app` initialized Codex ACP 2.16.1 with Node 24.24.0 and Codex 0.178.0 without sending a prompt. Two launches with a synthetic catalog retained one project. Developer ID signing, notarization, packaged live work and Linux qualification remain open.
+**Local package.** The ad hoc signed `dist/tauri/Ion-Lite-0.2.0-alpha.2-macos-arm64.zip` has SHA-256 `cc687cd160c1874075bd1ca27e25b572e60dba21c39f0f6538636a794cbfa38b`. Archive integrity and strict signature verification passed after extraction. The extracted alpha 2 app, since archived outside the checkout, initialized Codex ACP 2.16.1 with Node 24.24.0 and Codex 0.178.0 without sending a prompt. Two launches with a synthetic catalog retained one project. Developer ID signing, notarization, packaged live work and Linux qualification remain open.
 
 #### Responsiveness
 
