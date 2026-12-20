@@ -110,6 +110,21 @@ cargo deny --locked check advisories
 
 Run `npm run build:desktop` for a host Tauri bundle under `target/release/bundle/` with the default Cargo target directory. Run `npm run build` for Electron in `dist/`. On macOS, run `node tools/package-smoke.mjs` after building the app bundle. The [package smoke](../tools/package-smoke.mjs) checks the bundled versions and initializes the real Codex ACP adapter without sending a prompt. It then uses a synthetic catalog for two cold app launches with the same temporary profile and checks for one saved project each time. To check an extracted bundle, pass its quoted `Contents` path to the script. Authenticated requests and session continuity need separate evidence.
 
+For a local macOS test archive, build an unsigned app and apply an ad hoc signature to a disposable copy. This signs without a developer identity and does not provide notarization. Verify the extracted copy before sharing test results.
+
+```sh
+set -e
+npm run build:desktop -- --no-sign --bundles app -- --locked
+stage="$(mktemp -d)"
+ditto "target/release/bundle/macos/Ion Lite.app" "$stage/Ion Lite.app"
+codesign --force --deep --sign - "$stage/Ion Lite.app"
+ditto -c -k --keepParent "$stage/Ion Lite.app" "$stage/desktop.zip"
+ditto -x -k "$stage/desktop.zip" "$stage/check"
+codesign --verify --deep --strict "$stage/check/Ion Lite.app"
+node tools/package-smoke.mjs "$stage/check/Ion Lite.app/Contents"
+shasum -a 256 "$stage/desktop.zip"
+```
+
 For an unknown dispatch outcome, inspect Activity and the workspace before any recovery attempt. [Dispatch](../src-tauri/src/team.rs) caches full replies in memory and saves only a success flag as the result. Do not replay a prompt to recover a missing reply.
 
 To return to Electron, quit both apps, preserve local changes, switch to `main` and rerun `npm ci`. For the preserved 0.1.0 baseline, use `git switch backup/ion-lite-electron-0.1.0` instead. Reuse only the Electron scratch profile. Switching branches does not restore profile data or undo workspace edits.
