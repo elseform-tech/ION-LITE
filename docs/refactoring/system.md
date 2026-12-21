@@ -1,6 +1,6 @@
 # System overview
 
-**Phase 4 · Offline promotion and conflict resolution.** [Hybrid memory](hybrid-memory.md) adds an optional project audience alongside permanent department knowledge. The [v5 schema](sqlite-v5.md) supports migration, learning, promotion, conflict resolution, Undo and Forget in disposable offline sessions. Current behavior is described in the [v4 guide](department-memory.md).
+**Phase 5 · Scoped retrieval and ACP delivery.** [Hybrid memory](hybrid-memory.md) adds an optional project audience alongside permanent department knowledge. The [v5 schema](sqlite-v5.md) supports migration, learning, promotion, conflict resolution, Undo and Forget in disposable offline sessions. Current behavior is described in the [v4 guide](department-memory.md).
 
 Ion coordinates work in a project folder. Its Rust core decides who can act and records the result in SQLite. An agent runtime supplies the model session and executes native tools.
 

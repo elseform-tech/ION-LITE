@@ -17,6 +17,10 @@ fn digest(value: &Value) -> String {
     format!("{:x}", Sha256::digest(value.to_string()))
 }
 
+pub(crate) fn scope_key(connection: &Value, account: &str) -> String {
+    digest(&json!([connection, account]))
+}
+
 impl Desktop {
     pub fn has_memory(&self) -> bool {
         matches!(&self.store, Database::V3(profile) if self.connection["reviewed"] != true
@@ -34,7 +38,7 @@ impl Desktop {
     fn scope(&self) -> String {
         self.memory_account
             .as_ref()
-            .map(|account| digest(&json!([self.connection, account])))
+            .map(|account| scope_key(&self.connection, account))
             .unwrap_or_default()
     }
 
@@ -82,7 +86,7 @@ pub fn manage(state: &Shared, data: &Value) -> Reply {
                 return Err("Connection changed. Try again.".into());
             }
             let (_, stored) = memory::settings(&d.memory_profile(pid)?.db, pid)?;
-            let proposed = digest(&json!([config, account]));
+            let proposed = scope_key(&config, &account);
             if let Some(token) = rebind_token(pid, &stored, &proposed, text(&data["mode"]))
                 && data["confirmScope"] != token
             {

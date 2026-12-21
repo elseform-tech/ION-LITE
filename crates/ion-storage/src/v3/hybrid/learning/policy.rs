@@ -97,7 +97,7 @@ impl Session {
 }
 
 type Targets = Vec<(String, String)>;
-fn bindings(db: &Connection, project: &str, recipients: &Value) -> Result<Targets> {
+pub(super) fn bindings(db: &Connection, project: &str, recipients: &Value) -> Result<Targets> {
     let mut result = vec![];
     let Some(items) = recipients["items"].as_array().filter(|v| v.len() <= 48) else {
         return Ok(result);
@@ -152,7 +152,7 @@ pub(super) fn freeze(
     }
     let policy=tx.query_row("SELECT json_object('version',1,'policy',policy_revision,'content',content_revision,
         'revision',revision,'files',learn_files,'feedback',learn_feedback,'share',share_project)
-        FROM memory_settings,profile WHERE project_id=? AND mode='auto' AND scope_key=? AND use_open=1",
+        FROM memory_settings,profile WHERE project_id=? AND mode<>'off' AND scope_key=? AND use_open=1",
         params![i.project,scope],|r|r.get::<_,Value>(0)).optional().map_err(err)?;
     let Some(mut policy) = policy else {
         return Ok(no);
@@ -160,6 +160,7 @@ pub(super) fn freeze(
     let targets = bindings(tx, i.project, a.recipients)?;
     policy["input"] = hash(&json!([
         i.project,
+        a.turn_id,
         i.prompt,
         a.recipients,
         targets,
@@ -180,19 +181,26 @@ pub(super) struct Batch {
 
 pub(super) fn current(db: &Connection, project: &str, scope: &str, p: &Value) -> Result<bool> {
     db.query_row("SELECT EXISTS(SELECT 1 FROM memory_settings WHERE project_id=? AND scope_key=?
-        AND mode='auto' AND use_open=1 AND policy_revision=? AND content_revision=? AND learn_files=?
+        AND mode<>'off' AND use_open=1 AND policy_revision=? AND content_revision=? AND learn_files=?
         AND learn_feedback=? AND share_project=?)",
         params![project,scope,p["policy"],p["content"],p["files"],p["feedback"],p["share"]],|r|r.get(0)).map_err(err)
 }
 
-pub(super) fn collect(
+pub(super) struct Active {
+    pub project: String,
+    task: String,
+    pub policy: Value,
+    prompt: String,
+    targets: Targets,
+}
+
+pub(super) fn active(
     db: &Connection,
     turn: &str,
     scope: &str,
     session: &str,
     blocked: &HashSet<String>,
-    now: i64,
-) -> Result<Option<Batch>> {
+) -> Result<Option<Active>> {
     type Row = (String, String, String, Value, Value);
     let row:Option<Row>=db.query_row("SELECT project_id,task_id,prompt,recipients,verification_policy->'$.memory'
         FROM turns JOIN submissions USING(turn_id,task_id) JOIN tasks USING(task_id,project_id)
@@ -206,7 +214,42 @@ pub(super) fn collect(
         return Ok(None);
     }
     let targets = bindings(db, &project, &recipients)?;
-    if policy["input"] != hash(&json!([project, prompt, recipients, targets, session])) {
+    if policy["input"]
+        != hash(&json!([
+            project, turn, prompt, recipients, targets, session
+        ]))
+    {
+        return Ok(None);
+    }
+    Ok(Some(Active {
+        project,
+        task,
+        policy,
+        prompt,
+        targets,
+    }))
+}
+
+pub(super) fn collect(
+    db: &Connection,
+    turn: &str,
+    scope: &str,
+    session: &str,
+    blocked: &HashSet<String>,
+    now: i64,
+) -> Result<Option<Batch>> {
+    let Some(Active {
+        project,
+        task,
+        policy,
+        prompt,
+        targets,
+    }) = active(db, turn, scope, session, blocked)?
+    else {
+        return Ok(None);
+    };
+    // Saved notes only freezes the same audience and Skip decision, without authorizing learning.
+    if policy["files"] != 1 && policy["feedback"] != 1 {
         return Ok(None);
     }
     let feedback = policy["feedback"] == 1;

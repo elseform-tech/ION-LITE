@@ -166,16 +166,18 @@ cargo test --locked --offline -p ion-lite v5_rehearsal_refuses_chat_before_provi
 
 #### Check offline v5
 
-Phases 3 and 4 exercise the [learning writer](../crates/ion-storage/src/v3/hybrid/learning/mod.rs) in disposable SQLite profiles. From the repository root with locked dependencies cached, run the storage integration cases first, then the full learning gate.
+Phases 3 through 5 exercise the [learning writer](../crates/ion-storage/src/v3/hybrid/learning/mod.rs) in disposable SQLite profiles. From the repository root with locked dependencies cached, run the storage integration cases first, then the full learning gate.
 
 ```sh
 cargo test --locked --offline -p ion-storage --lib v3::hybrid::learning::tests::
 cargo test --locked --offline -p ion-storage --lib v3::hybrid::learning::
+cargo test --locked --offline -p ion-acp reference::
+cargo test --locked --offline -p ion-lite hybrid::
 ```
 
 Confirm each filter runs tests and reports zero failures. The second command also checks extraction, file evidence, promotion, conflict resolution, Undo and Forget. Run the broader migration gate to verify unpinning across a v4 upgrade. A focused pass cannot clear a failing full gate. The broader `v3::hybrid` command above includes both migration and learning.
 
-The [learning](refactoring/testing.md#phase-3-offline-learning) and [promotion](refactoring/testing.md#phase-4-promotion-and-conflicts) matrices check committed rows and source links. These commands use synthetic inputs and require no account or provider. They do not qualify desktop settings, prompt delivery or live recall.
+The [learning](refactoring/testing.md#phase-3-offline-learning) and [promotion](refactoring/testing.md#phase-4-promotion-and-conflicts) matrices check committed rows and source links. These commands use synthetic inputs and require no account or provider. The final two commands check [Phase 5 delivery](refactoring/testing.md#phase-5-scoped-acp-delivery). On macOS and Linux the debug host starts an isolated Python 3 peer over stdio. Its temporary request captures stay local. Desktop settings and live recall need separate qualification.
 
 ### V3 history paging
 

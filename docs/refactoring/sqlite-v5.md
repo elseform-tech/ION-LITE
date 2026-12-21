@@ -2,7 +2,7 @@
 
 [Hybrid memory](hybrid-memory.md) · [Base data model](data-model.md) · [Migration plan](migration.md#hybrid-memory-upgrade) · [Release evidence](testing.md#proposed-hybrid-memory-gates)
 
-**Phase 4 · Offline memory and user actions.** SQLite v5 has **17 application tables**. Keep the 13 tables from [003.sql](../../crates/ion-storage/migrations/003.sql) unchanged. Replace the three optional [v4 tables](../../crates/ion-storage/migrations/004.sql) with four strict tables. Rebuild `memory_settings` and `forgotten_facts`, replace `department_memory` with `memory_entries`, and add `memory_sources`. The converter and offline learning session use this schema. The desktop continues to refuse v5 until the delivery and revocation gates pass.
+**Phase 5 · Scoped retrieval and ACP delivery.** SQLite v5 has **17 application tables**. Keep the 13 tables from [003.sql](../../crates/ion-storage/migrations/003.sql) unchanged. Replace the three optional [v4 tables](../../crates/ion-storage/migrations/004.sql) with four strict tables. Rebuild `memory_settings` and `forgotten_facts`, replace `department_memory` with `memory_entries`, and add `memory_sources`. The converter, learning writer and debug Lab retrieval path use this schema. Ordinary desktop chat still refuses v5.
 
 ## 1. Ownership and relationships
 

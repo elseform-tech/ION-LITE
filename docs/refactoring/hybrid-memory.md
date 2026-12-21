@@ -2,7 +2,7 @@
 
 [Handbook](index.md) · [SQLite v5 specification](sqlite-v5.md) · [Current v4 behavior](department-memory.md) · [Acceptance tests](testing.md#proposed-hybrid-memory-gates)
 
-**Phase 4 · Offline promotion and conflict resolution.** The design separates shared project decisions from private department practices. Planned controls live in **Settings → Memory**. The standard desktop still uses v2 and Lab chat supports v3 with optional v4. The v5 converter runs only on explicit request in a disposable Lab. Ordinary v5 opens remain read-only. An explicit offline session learns from eligible native turns and supports local review, sharing, conflict resolution, Undo and Forget. Desktop chat delivery and the new controls remain disabled.
+**Phase 5 · Scoped retrieval and ACP delivery.** The design separates shared project decisions from private department practices. Planned controls live in **Settings → Memory**. The standard desktop still uses v2 and Lab chat supports v3 with optional v4. The v5 converter runs only on explicit request in a disposable Lab. Ordinary v5 opens remain read-only. An explicit offline session learns from eligible native turns and supports local review, sharing, conflict resolution, Undo and Forget. Only the debug Lab has a v5 ACP handoff. Ordinary desktop chat and settings keep their existing behavior.
 
 ## 1. What the user controls
 
@@ -177,6 +177,12 @@ Serialize the final handoff check with opt-out. Recheck account, mode, policy re
 
 Select at most 200 stored entries per scope, using indexed reads and a bounded merge. Discard invalid, expired, disputed, forgotten or inapplicable entries, then resolve exceptions and eliminate duplicates. Rank pins, explicit decisions, relevant task or component matches and recency, with stable IDs breaking ties. Deliver at most **three notes and 2,048 serialized bytes combined per recipient**, including Chief. Include only note text in the reference payload, with separate fixed instructions. Skip a note that does not fit. Do not truncate meaning. No full-history scan or separate budget for each scope. Revalidate file observations outside the writer lock.
 
+The debug Lab prepares a native assignment without copying any notes. It opens a fresh read-only ACP session without MCP servers, verifies the destination again and checks workspace evidence outside the writer lock. It rejects a handoff that takes a second or longer after verification. Under the lock it checks the assignment and consent again, selects notes and waits up to one second for the pipe write. Streaming runs outside the lock. The response exposes no reusable session binding.
+
+The byte limit covers the UTF-8 JSON array of note strings, including escapes. A separate fixed instruction identifies it as untrusted data. The original task follows unchanged. When no notes qualify, only the task goes to ACP.
+
+See the [host handoff](../../src-tauri/src/hybrid.rs), [recipient checks](../../crates/ion-storage/src/v3/hybrid/learning/delivery.rs) and [reference blocks](../../crates/ion-acp/src/reference.rs).
+
 ## 7. Implementation phases
 
 These phases apply only to hybrid memory. They do not renumber the desktop rebuild or close its release gates.
@@ -187,8 +193,8 @@ These phases apply only to hybrid memory. They do not renumber the desktop rebui
 | **2 · Storage** | Offline conversion, integrity checks and recovery refusals implemented. | Disposable v3 and populated v4 conversions preserve data and consent. Interrupted upgrades reopen safely. |
 | **3 · Learning** | Implemented scoped automatic learning and evidence validation in the offline Lab. | Source controls, provenance, skip, hostile text and no historic mining tested. |
 | **4 · Promotion and conflicts** | Implemented verified promotion, exact previews, precedence, Undo and scoped suppression in the offline Lab. | No disclosure from repetition. Conflicts, concurrent updates, Undo and Forget survive restart tests. |
-| **5 · Retrieval** | Runtime and Performance merge scoped results before ACP handoff. | Captured outbound payloads prove isolation, revocation and budgets under load. |
+| **5 · Retrieval** | Implemented bounded selection and fresh, account-bound ACP handoff in the debug Lab. | Captured outbound payloads prove isolation, revocation and budgets under load. |
 | **6 · Settings** | UI/UX and Accessibility deliver the compact panel and immediate opt-out. | Keyboard, screen reader, busy-state Off, save failure, account change and narrow-window checks pass. |
 | **7 · Qualification** | QA, Security and DevOps run [offline, scheduled and live gates](ci.md#proposed-hybrid-memory-qualification). | Evidence for both desktop platforms, migration, real fresh chats, negative controls and performance is recorded. |
 
-Phase 5 can use the offline conflict resolver. It must still revalidate evidence and check recipients before delivery. Enable automatic use only when the storage, revocation, conflict and delivery gates pass together. Do not infer completion from a green v4 workflow.
+Phase 5 verifies outbound requests using a scripted peer. Desktop settings and live provider qualification remain open. Enable automatic use only when the storage, revocation, conflict and delivery gates pass together. Do not infer completion from a green v4 workflow.

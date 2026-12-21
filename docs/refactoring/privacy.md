@@ -23,7 +23,7 @@ The runtime can forward an MCP tool result to a model. Review the content at the
 
 ## Proposed v5 hybrid memory
 
-Phase 1 design only. The [v4 learning and recall rules](department-memory.md#3-learning-and-recall) still apply today. The proposed [Settings → Memory](ui-ux.md#proposed-v5-hybrid-memory) policy belongs to one project and verified account. New projects start **Off**. Preserve v4 modes, with **Project files** as the sole enabled source for existing Automatic projects. Never enable **Decisions & feedback** through migration or infer consent from past use.
+The debug Lab tests delivery against a scripted peer. The [v4 learning and recall rules](department-memory.md#3-learning-and-recall) still apply today. The proposed [Settings → Memory](ui-ux.md#proposed-v5-hybrid-memory) policy belongs to one project and verified account. New projects start **Off**. Preserve v4 modes, with **Project files** as the sole enabled source for existing Automatic projects. Never enable **Decisions & feedback** through migration or infer consent from past use.
 
 ```mermaid
 flowchart TD

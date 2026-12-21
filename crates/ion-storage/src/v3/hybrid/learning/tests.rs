@@ -62,7 +62,7 @@ fn empty(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn admit(
+pub(super) fn admit(
     s: &mut Session,
     id: &str,
     prompt: &str,

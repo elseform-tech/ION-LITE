@@ -19,6 +19,8 @@ mod flows;
     all(unix, any(feature = "recovery-package", feature = "v3-package"))
 ))]
 mod history;
+#[cfg(debug_assertions)]
+pub mod hybrid;
 mod media;
 #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
 mod memory;

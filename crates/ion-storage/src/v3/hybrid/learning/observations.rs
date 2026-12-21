@@ -14,10 +14,10 @@ pub(super) const BODY: &str = "The root package.json passed JSON object validati
 const MAX: u64 = 256 * 1024;
 
 #[cfg(unix)]
-struct Root(std::fs::File);
+pub(super) struct Root(std::fs::File);
 #[cfg(unix)]
 impl Root {
-    fn open(path: &Path) -> Option<Self> {
+    pub(super) fn open(path: &Path) -> Option<Self> {
         use rustix::fs::{Mode, OFlags, openat};
         use std::{fs::File, path::Component};
         let mut dir = File::open("/").ok()?;
@@ -76,10 +76,10 @@ impl Root {
     }
 }
 #[cfg(not(unix))]
-struct Root;
+pub(super) struct Root;
 #[cfg(not(unix))]
 impl Root {
-    fn open(_: &Path) -> Option<Self> {
+    pub(super) fn open(_: &Path) -> Option<Self> {
         None
     }
     fn file(&self, _: &str) -> bool {
@@ -87,6 +87,16 @@ impl Root {
     }
     fn package(&self) -> Option<Vec<u8>> {
         None
+    }
+}
+
+impl Root {
+    pub(super) fn markers(&self) -> Vec<(&'static str, String)> {
+        markers(|name| self.file(name))
+    }
+
+    pub(super) fn package_digest(&self) -> Option<String> {
+        self.package().map(|bytes| digest(&bytes))
     }
 }
 
@@ -152,7 +162,7 @@ pub(super) const WORKERS:&str="SELECT j.job_id,m.department_id,p.workspace_path,
           AND j.actor_snapshot->>'$.kind'=m.kind
           AND j.actor_snapshot->>'$.role'=m.role))";
 
-fn check<'a>(job: &'a str, inputs: &'a [(&'a str, &'a [u8])]) -> Check<'a> {
+pub(super) fn check<'a>(job: &'a str, inputs: &'a [(&'a str, &'a [u8])]) -> Check<'a> {
     Check {
         job: Some(job),
         stage: Stage::Team,
@@ -186,6 +196,10 @@ impl Proof {
         if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
             return false;
         }
+        self.matches_package(file)
+    }
+
+    pub(super) fn matches_package(&self, file: &str) -> bool {
         let manifest = package_manifest(file);
         let identity = json!(["ion-evidence", 1, "root", "team", KEY, manifest]);
         let canonical = manifest.to_string();
@@ -298,11 +312,7 @@ pub(super) fn collect(
     };
     let package = std::cell::OnceCell::new();
     let mut seen = HashSet::new();
-    let facts = if files {
-        markers(|name| dir.file(name))
-    } else {
-        Vec::new()
-    };
+    let facts = if files { dir.markers() } else { Vec::new() };
     for (job, dept, _) in workers {
         let audience = dept.clone().filter(|_| !share);
         if (share || dept.is_some()) && seen.insert(audience.clone()) {
@@ -377,12 +387,12 @@ pub(super) fn valid(db: &Connection, turn: &str, c: &Candidate) -> Result<bool> 
 }
 
 #[cfg(all(test, unix))]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::v3::{dispatch::Write, hybrid::tests::Lab};
     use std::{fs, os::unix::fs::symlink};
 
-    fn fixture(lab: &Lab) -> Result<Connection> {
+    pub(in crate::v3::hybrid::learning) fn fixture(lab: &Lab) -> Result<Connection> {
         let db = Connection::open_in_memory().map_err(err)?;
         db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF;")
             .map_err(err)?;

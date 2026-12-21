@@ -18,7 +18,7 @@
 
 ## Hybrid memory
 
-**Phase 4 · Offline promotion and conflict resolution implemented.** [Hybrid rules and seven phases](hybrid-memory.md) · [SQLite v5 contract](sqlite-v5.md) · [Settings and opt-out](ui-ux.md#proposed-v5-hybrid-memory) · [Privacy](privacy.md#proposed-v5-hybrid-memory) · [Test gates](testing.md#proposed-hybrid-memory-gates) · [CI evidence](ci.md#proposed-hybrid-memory-qualification).
+**Phase 5 · Scoped retrieval and ACP delivery implemented in the debug Lab.** [Hybrid rules and seven phases](hybrid-memory.md) · [SQLite v5 contract](sqlite-v5.md) · [Settings and opt-out](ui-ux.md#proposed-v5-hybrid-memory) · [Privacy](privacy.md#proposed-v5-hybrid-memory) · [Test gates](testing.md#proposed-hybrid-memory-gates) · [CI evidence](ci.md#proposed-hybrid-memory-qualification).
 
 [Reproduce the storage checks](../desktop-development.md#check-the-offline-v5-migration). Local macOS tests passed for direct v3 and populated v4 conversion, restored snapshot inventory, forced exits on both sides of commit, a full database, rejected tampering, retry and cold reopen. All nine index plans were exercised. The desktop refuses v5 before starting chat. No live profile was converted.
 
@@ -28,7 +28,11 @@ The Phase 3 workspace run passed 228 tests, including 30 learning cases. Six exi
 
 The [Phase 4 gates](testing.md#phase-4-promotion-and-conflicts) passed on macOS with disposable profiles. The workspace passed 257 tests, including 58 learning cases. Six opt-in adapter, comparison and benchmark checks were skipped. The suite caught two regressions during development. Saved projects now stay paused after a failed Off write and restart. Expired preferences no longer block a fresh decision. The migration test verifies the extra revision for arming Saved mode and confirms the note survives.
 
-A local mutation run in a disposable copy detected all ten changes across independent inputs, source identity, exact exceptions, authority ties, Saved opt-out, share previews, Undo revision and expiry, suppression and expired preferences. The [offline actions](../../crates/ion-storage/src/v3/hybrid/learning/actions.rs) remain separate from desktop delivery. Phase 5 covers scoped retrieval and ACP handoff. Settings and platform qualification remain in Phases 6 and 7.
+A local mutation run in a disposable copy detected all ten changes across independent inputs, source identity, exact exceptions, authority ties, Saved opt-out, share previews, Undo revision and expiry, suppression and expired preferences. The [offline actions](../../crates/ion-storage/src/v3/hybrid/learning/actions.rs) remain separate from desktop delivery.
+
+The [Phase 5 gates](testing.md#phase-5-scoped-acp-delivery) passed locally on macOS. The workspace passed 288 tests, including 82 learning and retrieval cases and six scripted ACP tests. Six existing opt-in checks were skipped in that run. The bundled Codex 0.178.0 adapter handshake then passed separately with an isolated home and no account. With 200 project and 200 department entries, the worker received three intact notes totaling 1,999 JSON bytes. Chief received only shared notes. The peer captured three distinct sessions across Chief, worker and retry. A paused setup verified that Off blocks later delivery and learning.
+
+In an isolated copy the suite detected nine changes to role, reviewer, membership, note count, byte limit, suppression, failed Off, content revision and Skip checks. Settings and platform qualification remain in Phases 6 and 7.
 
 ## Database readiness
 

@@ -1,6 +1,6 @@
 # Connecting runtimes and exposing Ion tools
 
-**Future v5 memory boundary.** [Scoped delivery](hybrid-memory.md#6-delivery-and-revocation) supplies untrusted reference data through ACP. No general memory MCP tool is exposed. Discard context-bearing bindings on revocation, narrower access or changed identity.
+**Debug Lab v5 memory boundary.** [Scoped delivery](hybrid-memory.md#6-delivery-and-revocation) supplies untrusted reference data through ACP. No general memory MCP tool is exposed. Discard context-bearing bindings on revocation, narrower access or changed identity.
 
 [Plan](index.md) · [Architecture](architecture.md) · [Acceptance tests](testing.md)
 

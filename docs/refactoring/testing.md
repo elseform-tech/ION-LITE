@@ -42,9 +42,20 @@ Run the full offline gate above. The [promotion tests](../../crates/ion-storage/
 | Undo and Forget | Reject stale and expired actions. Abort a database write during each operation and check rollback. Reopen after success, replay old work, check multiple forgotten values, restore a value explicitly and unpin a migrated observation using its original deadline. |
 | Revocation and capacity | Fail Off in Saved and Automatic modes and reopen paused. Reject a share at 200 pinned entries. Allow edits without eviction. Create and delete a key during an older turn and reject that completion’s proposal. |
 
+#### Phase 5 scoped ACP delivery
+
+Run the [storage and ACP commands](../desktop-development.md#check-offline-v5). The [scripted peer](../../src-tauri/src/hybrid/tests.rs) and [revocation tests](../../src-tauri/src/hybrid/revocation.rs) use temporary profiles and inspect requests before any model could respond.
+
+| Case | Required evidence |
+| --- | --- |
+| Scope | Check Chief, permanent members, ungrouped workers, temporary workers and reviewers. Change a role or department before send. Reopen twice and repeat with identical names in a different project. |
+| Revocation | Pause setup, select Off, resume, re-enable and retry. Verify no later notes or learning. Cover Skip, failed Off, stale revisions, changed files, account changes and mode changes. |
+| Payload | Capture actual session/prompt frames with 200 entries per scope. Check stable ranking, conflict precedence, suppression, deduplication and whole-note skipping. Enforce three strings and 2,048 serialized bytes across both scopes. |
+| Isolation | Check a new session for every request and retry. Reject a supplied session ID. Verify a learned decision on a later request and exclude assistant claims. Check that the writer is available during streaming. |
+
 #### Future runtime qualification
 
-The following [hybrid memory](hybrid-memory.md) scenarios extend beyond offline storage. Retrieval, desktop controls, provider delivery and platform qualification require separate evidence.
+The following [hybrid memory](hybrid-memory.md) scenarios extend beyond offline storage. Desktop controls, real providers and platform qualification still require separate evidence.
 <!-- phase3:end -->
 
 Seed distinct synthetic facts for a project, two departments and a second project with identical department names. In fresh chats, inspect the actual outbound memory supplied to each role through a scripted ACP peer. Compare SQLite state before work, after completion and after two cold opens. Check notes, scope, provenance, pending candidates and suppression records. A model repeating a fact cannot establish how it got there.

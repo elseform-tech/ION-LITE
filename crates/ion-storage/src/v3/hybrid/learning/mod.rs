@@ -13,18 +13,24 @@ mod actions;
 #[cfg(test)]
 mod actions_tests;
 mod conflict;
+mod delivery;
+#[cfg(test)]
+mod delivery_tests;
 mod feedback;
 #[cfg(test)]
 mod guards;
+mod live;
 mod observations;
 mod policy;
 mod promotion;
+mod retrieval;
 mod store;
 #[cfg(test)]
 mod tests;
 mod undo;
 
 pub use actions::{Note, Rule, SharePreview};
+pub use delivery::Delivery;
 pub use observations::markers;
 
 struct Candidate {

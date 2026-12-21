@@ -18,6 +18,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+type Frame = (Vec<u8>, Option<SyncSender<()>>);
+type Submit<'a> = dyn FnMut(&[String]) -> Result<(), String> + 'a;
+type Handoff<'a> = Box<dyn FnOnce(&mut Submit<'_>) -> Result<(), String> + 'a>;
+enum Gate<'a> {
+    Closed,
+    Ordinary,
+    Fresh(Handoff<'a>),
+}
 type Reply = Result<Value, String>;
 type Callback<'a> = dyn FnMut(Value, Instant) -> Value + 'a;
 const LIMIT: usize = 4 * 1024 * 1024;
@@ -31,7 +39,7 @@ fn string<'a>(v: &'a Value, key: &str) -> Result<&'a str, String> {
 
 struct Agent<'a> {
     child: Child,
-    input: SyncSender<Vec<u8>>,
+    input: SyncSender<Frame>,
     output: Receiver<Reply>,
     cancelled: &'a AtomicBool,
     callback: &'a mut Callback<'a>,
@@ -53,6 +61,19 @@ impl Drop for Agent<'_> {
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+fn write_frames(stdin: &mut impl Write, writes: Receiver<Frame>, errors: SyncSender<Reply>) {
+    for (bytes, acknowledgement) in writes {
+        if stdin.write_all(&bytes).is_err() {
+            drop(acknowledgement);
+            let _ = errors.send(Err("ACP input closed".into()));
+            break;
+        }
+        if let Some(sent) = acknowledgement {
+            let _ = sent.send(());
+        }
     }
 }
 
@@ -115,7 +136,7 @@ impl<'a> Agent<'a> {
             .map_err(|e| format!("Cannot launch ACP agent: {e}"))?;
         let mut stdin = child.stdin.take().unwrap();
         let mut stdout = BufReader::new(child.stdout.take().unwrap());
-        let (input, writes) = sync_channel::<Vec<u8>>(8);
+        let (input, writes) = sync_channel::<Frame>(8);
         let (tx, output) = sync_channel(16);
         let agent = Self {
             child,
@@ -135,14 +156,7 @@ impl<'a> Agent<'a> {
             next: 0,
         };
         let errors = tx.clone();
-        thread::spawn(move || {
-            for bytes in writes {
-                if stdin.write_all(&bytes).is_err() {
-                    let _ = errors.send(Err("ACP input closed".into()));
-                    break;
-                }
-            }
-        });
+        thread::spawn(move || write_frames(&mut stdin, writes, errors));
         thread::spawn(move || loop {
             let mut line = Vec::new();
             let reply = match stdout
@@ -163,13 +177,17 @@ impl<'a> Agent<'a> {
     }
 
     fn send(&self, message: Value) -> Result<(), String> {
+        self.enqueue(message, None)
+    }
+
+    fn enqueue(&self, message: Value, ack: Option<SyncSender<()>>) -> Result<(), String> {
         let mut data = message.to_string().into_bytes();
         data.push(b'\n');
         if data.len() > LIMIT {
             return Err("Oversized ACP request".into());
         }
         self.input
-            .try_send(data)
+            .try_send((data, ack))
             .map_err(|_| "ACP input unavailable".into())
     }
 
@@ -181,16 +199,77 @@ impl<'a> Agent<'a> {
         }
     }
 
-    fn call(&mut self, method: &str, params: Value) -> Reply {
-        self.next += 1;
-        let id = self.next;
+    fn check_mode(&self, method: &str, name: &str, p: &Value) -> Result<(), String> {
+        if !matches!(method, "session/prompt" | "auth/status")
+            || name != "session/update"
+            || self.session.is_none()
+            || self.session.as_deref() != p["sessionId"].as_str()
+        {
+            return Ok(());
+        }
+        let u = &p["update"];
+        if (u["sessionUpdate"] == "current_mode_update" && u["currentModeId"] != self.mode)
+            || (u["sessionUpdate"] == "config_option_update"
+                && option(u, "mode").is_some_and(|v| v != self.mode))
+        {
+            return Err("ACP mode changed during prompt".into());
+        }
+        Ok(())
+    }
+
+    fn rpc(&mut self, method: &str, params: Value) -> Reply {
+        self.call(method, params, None)
+    }
+
+    fn check(&self, method: &str) -> Result<(), String> {
         if self.cancelled.load(Ordering::Acquire) {
             return Err("Cancelled".into());
         }
         if self.deadline.is_some_and(|limit| Instant::now() >= limit) {
             return Err(format!("ACP timeout at {method}"));
         }
-        self.send(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))?;
+        Ok(())
+    }
+
+    // Keep the host revocation fence through the actual pipe write, never
+    // through the response. A blocked peer cannot retain a queued prompt.
+    fn submit(&mut self, mut frame: Value, handoff: Option<Handoff<'_>>) -> Result<(), String> {
+        let Some(gate) = handoff else {
+            return self.send(frame);
+        };
+        let mut sent = false;
+        gate(&mut |notes| {
+            if sent {
+                return Err("Prompt already submitted".into());
+            }
+            self.check("session/prompt")?;
+            if !notes.is_empty() {
+                let original = frame["params"]["prompt"][0].take();
+                frame["params"]["prompt"] = reference::blocks(notes, original)?;
+            }
+            let (ack, written) = sync_channel(1);
+            self.enqueue(frame.take(), Some(ack))?;
+            if written.recv_timeout(Duration::from_secs(1)).is_err() {
+                let _ = self.child.kill();
+                return Err("ACP prompt write failed".into());
+            }
+            sent = true;
+            Ok(())
+        })?;
+        if !sent {
+            return Err("Missing prompt handoff".into());
+        }
+        Ok(())
+    }
+
+    fn call(&mut self, method: &str, params: Value, handoff: Option<Handoff<'_>>) -> Reply {
+        self.next += 1;
+        let id = self.next;
+        self.check(method)?;
+        self.submit(
+            json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+            handoff,
+        )?;
         let prompting = method == "session/prompt";
         let mut message_id = None::<String>;
         let mut total_bytes = 0;
@@ -216,6 +295,7 @@ impl<'a> Agent<'a> {
             if let Some(name) = msg["method"].as_str() {
                 let p = &msg["params"];
                 let event = json!({"method":name,"params":p});
+                self.check_mode(method, name, p)?;
                 let active = prompting && self.session.as_deref() == p["sessionId"].as_str();
                 // Reviewed recovery must stop even for ordinary read-only requests
                 // that otherwise never reach the host approval callback.
@@ -262,13 +342,6 @@ impl<'a> Agent<'a> {
                     self.send(json!({"jsonrpc":"2.0","id":request,"result":result}))?;
                 } else if name == "session/update" && active {
                     let u = &p["update"];
-                    if (u["sessionUpdate"] == "current_mode_update"
-                        && u["currentModeId"] != self.mode)
-                        || (u["sessionUpdate"] == "config_option_update"
-                            && option(u, "mode").is_some_and(|v| v != self.mode))
-                    {
-                        return Err("ACP mode changed during prompt".into());
-                    }
                     if u["sessionUpdate"] == "agent_message_chunk" && u["content"]["type"] == "text"
                     {
                         let chunk = u["content"]["text"]
@@ -321,7 +394,7 @@ impl<'a> Agent<'a> {
         let start = Instant::now();
         loop {
             let status = self
-                .call("auth/status", json!({}))
+                .rpc("auth/status", json!({}))
                 .map_err(|_| ACCOUNT_UNVERIFIED)?;
             if !wait || status["state"] != "unknown" || start.elapsed() >= Duration::from_secs(2) {
                 return Ok(account_scope(info, &status));
@@ -331,7 +404,7 @@ impl<'a> Agent<'a> {
     }
 
     fn initialize(&mut self) -> Reply {
-        let info = self.call(
+        let info = self.rpc(
             "initialize",
             json!({"protocolVersion":1,"clientCapabilities":{},
             "clientInfo":{"name":"ion-lite","version":env!("CARGO_PKG_VERSION")}}),
@@ -366,7 +439,7 @@ pub fn catalog_with_account(
     let mut ignore = |_, _| Value::Null;
     let mut agent = Agent::start(config, &cancelled, &mut ignore)?;
     let info = agent.initialize()?;
-    let catalog = agent.call("session/new", json!({"cwd":config["cwd"],"mcpServers":[]}))?;
+    let catalog = agent.rpc("session/new", json!({"cwd":config["cwd"],"mcpServers":[]}))?;
     let scope = if check && info["agentCapabilities"]["auth"]["status"].is_object() {
         agent.account(&info, true).ok().flatten()
     } else {
@@ -448,7 +521,24 @@ pub fn run_when_ready(
     ready_to_send: impl FnOnce() -> Result<bool, String>,
     callback: &mut dyn FnMut(Value, Instant) -> Value,
 ) -> Reply {
-    let prompt = string(config, "prompt")?;
+    execute(
+        config,
+        cancelled,
+        || {
+            Ok(if ready_to_send()? {
+                Gate::Ordinary
+            } else {
+                Gate::Closed
+            })
+        },
+        callback,
+    )
+}
+
+mod reference;
+pub use reference::run_fresh;
+
+fn settings(config: &Value) -> Result<(&str, Value), String> {
     let access = string(config, "access")?;
     let mode = match access {
         "read-only" => "read-only",
@@ -463,6 +553,10 @@ pub fn run_when_ready(
         }
         _ => return Err("Unsupported access or reused isolated session".into()),
     };
+    Ok((mode, stdio_servers(config)?))
+}
+
+fn stdio_servers(config: &Value) -> Reply {
     let servers = config.get("mcpServers").cloned().unwrap_or(json!([]));
     for server in servers.as_array().ok_or("Invalid mcpServers")? {
         string(server, "name")?;
@@ -472,30 +566,19 @@ pub fn run_when_ready(
             return Err("Expected absolute stdio MCP command".into());
         }
     }
-    let timer = Instant::now();
-    let trace = cfg!(debug_assertions) && std::env::var_os("ION_TRACE_LATENCY").is_some();
-    let mut first = None;
-    let mut observe = |event: Value, deadline: Instant| {
-        if trace
-            && first.is_none()
-            && event["params"]["update"]["sessionUpdate"] == "agent_message_chunk"
-        {
-            first = Some(timer.elapsed().as_millis());
-        }
-        callback(event, deadline)
-    };
-    let mut agent = Agent::start(config, cancelled, &mut observe)?;
-    let info = agent.initialize()?;
-    let initialized = timer.elapsed().as_millis();
+    Ok(servers)
+}
+
+fn verify(
+    agent: &mut Agent<'_>,
+    config: &Value,
+    info: &Value,
+    loading: bool,
+) -> Result<Option<String>, String> {
     let caps = &info["agentCapabilities"];
-    let mut params = json!({"cwd":config["cwd"],"mcpServers":servers});
-    if config["codexPath"].is_string() && !servers.as_array().unwrap().is_empty() {
-        params["_meta"] = json!({"mcpStartupAwaitTimeoutMs":10000});
-    }
-    let loading = !config["sessionId"].is_null();
     let bind = config["bindAccount"] == true;
     let scope = if bind && caps["auth"]["status"].is_object() {
-        agent.account(&info, loading || !config["accountScope"].is_null())?
+        agent.account(info, loading || !config["accountScope"].is_null())?
     } else {
         None
     };
@@ -505,6 +588,11 @@ pub fn run_when_ready(
     {
         return Err(ACCOUNT_UNVERIFIED.into());
     }
+    Ok(scope)
+}
+
+fn setup_method(config: &Value, caps: &Value, params: &mut Value) -> Result<&'static str, String> {
+    let loading = !config["sessionId"].is_null();
     let setup_method = if loading {
         params["sessionId"] = json!(string(config, "sessionId")?);
         // Ion already has local history. Avoid replay when the agent supports resume.
@@ -518,6 +606,10 @@ pub fn run_when_ready(
     } else {
         "session/new"
     };
+    Ok(setup_method)
+}
+
+fn session_options(config: &Value, mode: &str) -> Result<Vec<Value>, String> {
     let mut options = vec![];
     for (key, id) in [("model", "model"), ("effort", "reasoning_effort")] {
         if !config[key].is_null() && config[key] != "" {
@@ -525,11 +617,30 @@ pub fn run_when_ready(
         }
     }
     options.push(json!({"configId":"mode","value":mode}));
+    Ok(options)
+}
+
+fn setup(
+    agent: &mut Agent<'_>,
+    config: &Value,
+    info: &Value,
+    mode: &str,
+    servers: Value,
+) -> Result<(String, Option<String>), String> {
+    let caps = &info["agentCapabilities"];
+    let mut params = json!({"cwd":config["cwd"],"mcpServers":servers});
+    if config["codexPath"].is_string() && !servers.as_array().unwrap().is_empty() {
+        params["_meta"] = json!({"mcpStartupAwaitTimeoutMs":10000});
+    }
+    let loading = !config["sessionId"].is_null();
+    let scope = verify(agent, config, info, loading)?;
+    let setup_method = setup_method(config, caps, &mut params)?;
+    let options = session_options(config, mode)?;
     let initial = caps["sessionCapabilities"]["options"].is_object();
     if initial {
         params["configOptions"] = json!(options);
     }
-    let mut setup = agent.call(setup_method, params)?;
+    let setup = agent.rpc(setup_method, params)?;
     let sid = if loading {
         string(config, "sessionId")?
     } else {
@@ -541,41 +652,91 @@ pub fn run_when_ready(
     }
     agent.session = Some(sid.clone());
     agent.mode = mode.into();
-    agent.approvals = access == "approval" || access == "full";
+    agent.approvals = matches!(config["access"].as_str(), Some("approval" | "full"));
+    confirm(agent, setup, &sid, &options, initial)?;
+    Ok((sid, scope))
+}
+
+fn confirm(
+    agent: &mut Agent<'_>,
+    mut setup: Value,
+    sid: &str,
+    options: &[Value],
+    initial: bool,
+) -> Result<(), String> {
     if !initial {
-        for entry in &options {
+        for entry in options {
             let id = string(entry, "configId")?;
             if option(&setup, id) != entry["value"].as_str() {
-                setup = agent.call(
+                setup = agent.rpc(
                     "session/set_config_option",
                     json!({"sessionId":sid,"configId":id,"value":entry["value"]}),
                 )?;
             }
         }
     }
-    for entry in &options {
+    for entry in options {
         let id = string(entry, "configId")?;
         if option(&setup, id) != entry["value"].as_str() {
             return Err(format!("Agent did not confirm {id}"));
         }
     }
+    Ok(())
+}
+
+fn response(text: &str, sid: &str, result: &Value, scope: Option<String>) -> Reply {
+    let mut answer = json!({"text":text,"sessionId":sid,"stopReason":string(result,"stopReason")?});
+    if let Some(scope) = scope {
+        answer["accountScope"] = Value::String(scope);
+    }
+    Ok(answer)
+}
+
+fn latency_tracing_enabled() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("ION_TRACE_LATENCY").is_some()
+}
+
+fn execute<'a>(
+    config: &Value,
+    cancelled: &AtomicBool,
+    ready_to_send: impl FnOnce() -> Result<Gate<'a>, String>,
+    callback: &mut Callback<'_>,
+) -> Reply {
+    let prompt = string(config, "prompt")?;
+    let (mode, servers) = settings(config)?;
+    let loading = !config["sessionId"].is_null();
+    let timer = Instant::now();
+    let trace = latency_tracing_enabled();
+    let mut first = None;
+    let mut observe = |event: Value, deadline: Instant| {
+        if trace && event["params"]["update"]["sessionUpdate"] == "agent_message_chunk" {
+            first.get_or_insert_with(|| timer.elapsed().as_millis());
+        }
+        callback(event, deadline)
+    };
+    let mut agent = Agent::start(config, cancelled, &mut observe)?;
+    let info = agent.initialize()?;
+    let initialized = timer.elapsed().as_millis();
+    let (sid, scope) = setup(&mut agent, config, &info, mode, servers)?;
+    let ready = timer.elapsed().as_millis();
+    let handoff = match ready_to_send()? {
+        Gate::Closed => return Ok(Value::Null),
+        Gate::Ordinary => None,
+        Gate::Fresh(submit) => {
+            verify(&mut agent, config, &info, false)?;
+            Some(submit)
+        }
+    };
     if config["requestTimeoutSeconds"].is_null() {
         agent.deadline = None;
-    }
-    let ready = timer.elapsed().as_millis();
-    if !ready_to_send()? {
-        return Ok(Value::Null);
     }
     let submitted = timer.elapsed().as_millis();
     let result = agent.call(
         "session/prompt",
         json!({"sessionId":sid,"prompt":[{"type":"text","text":prompt}]}),
+        handoff,
     )?;
-    let mut answer =
-        json!({"text":agent.text,"sessionId":sid,"stopReason":string(&result,"stopReason")?});
-    if let Some(scope) = scope {
-        answer["accountScope"] = Value::String(scope);
-    }
+    let answer = response(&agent.text, &sid, &result, scope)?;
     if trace {
         let pid = agent.child.id();
         drop(agent);
@@ -609,7 +770,7 @@ print(json.dumps(dict(jsonrpc="2.0",id=req["id"],result=dict(stopReason="end_tur
         let mut callback = |_, _| panic!("Unexpected approval callback");
         let mut agent = Agent::start(&c, &cancelled, &mut callback).unwrap();
         agent.session = Some("s".into());
-        let reply = agent.call("session/prompt", json!({"sessionId":"s"}));
+        let reply = agent.rpc("session/prompt", json!({"sessionId":"s"}));
         assert_eq!(cancelled.load(Ordering::Acquire), reviewed);
         if reviewed {
             assert_eq!(reply.unwrap_err(), "Cancelled");
