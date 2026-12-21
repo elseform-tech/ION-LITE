@@ -334,3 +334,6 @@ main:not(.empty) #send:enabled:not(.running):hover { filter:brightness(1.12) }
   #project { max-width:calc(50vw - 219px) }
   #handoffs { max-width:calc(50vw - 161px) }
 }
+/* Balance the second control on Ion's right without shifting the avatar. */
+main:not(.empty) #views:has(#open-memory) { padding-left:41px }
+main:not(.empty):has(#open-memory) #handoffs { max-width:calc(50% - 205px) }

@@ -1,5 +1,7 @@
 # Who can act on a project?
 
+**Hybrid memory design.** A [remembered decision](hybrid-memory.md#5-conflicts-corrections-and-forgetting) cannot issue a grant, bypass consent or substitute for independent evidence. Rust rechecks scope at the actual handoff and persistence boundaries.
+
 [Plan](index.md) · [Architecture](architecture.md) · [Runtime contract](runtime.md) · [Acceptance tests](testing.md)
 
 **A role describes the job. A grant limits what the assignment can do.** The diagrams below describe the proposed Tauri port. Rust owns assignment policy and project integration. The runtime or operating system must independently enforce limits on native actions.

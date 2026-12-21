@@ -16,6 +16,86 @@ fn routing(t: &Value) -> Value {
        "effortPinned":t["effortPinned"],"modelReason":t["modelReason"],"effortReason":t["effortReason"]})
 }
 
+fn submission_pins(request: &Value) -> Result<Value> {
+    // Preserve the original digest when no extra selections were made.
+    let mut pins = json!({"model":request["model"],"effort":request["effort"]});
+    if request["skipMemory"] == true {
+        pins["skipMemory"] = json!(true);
+    }
+    if let Some(value) = request.get("personalization") {
+        pins["personalization"] = value.clone();
+    }
+    for pick in items(&request["mentions"]) {
+        if let Some(ids) = pick.get("memberIds") {
+            let mut selection = ids
+                .as_array()
+                .ok_or("Invalid department members")?
+                .iter()
+                .map(string)
+                .collect::<Result<Vec<_>>>()?;
+            selection.sort_unstable();
+            let key = string(&pick["id"])?;
+            if !pins["includeEveryone"][key].is_null() {
+                return Err("Duplicate department selection".into());
+            }
+            pins["includeEveryone"][key] = json!(selection);
+        }
+    }
+    Ok(pins)
+}
+
+pub(super) fn with_submission(
+    request: &Value,
+    task: Option<&Value>,
+    handle: impl FnOnce(
+        &admission::Intent<'_>,
+        Option<&admission::Assignment<'_>>,
+    ) -> Result<Option<String>>,
+) -> Result<Option<String>> {
+    let key = string(&request["clientOperationId"])?;
+    if key.len() > 160 {
+        return Err("Invalid send identifier".into());
+    }
+    let picks = items(&request["mentions"])
+        .iter()
+        .map(|m| Ok((string(&m["name"])?, string(&m["id"])?)))
+        .collect::<Result<Vec<_>>>()?;
+    let pins = submission_pins(request)?;
+    let i = admission::Intent {
+        project: string(&request["project"])?,
+        task: request["task"].as_str().filter(|s| !s.is_empty()),
+        client_operation_id: key,
+        prompt: string(&request["prompt"])?.trim(),
+        recipients: &picks,
+        pins: &pins,
+        access: request["access"].as_str().unwrap_or("approval"),
+    };
+    let Some(task) = task else {
+        return handle(&i, None);
+    };
+    let t = items(&task["turns"]).last().ok_or("Missing turn")?;
+    let mut recipients = vec![];
+    for (field, kind) in [("mentions", "member"), ("departmentMentions", "department")] {
+        for m in items(&t[field]) {
+            recipients.push(json!({"kind":kind,"id":m["id"],"name":m["name"]}));
+        }
+    }
+    let mut limits = t["resources"].clone();
+    limits["version"] = json!(1);
+    let a = admission::Assignment {
+        new_task_id: string(&task["id"])?,
+        title: string(&task["title"])?,
+        defaults: &json!({"version":1}),
+        turn_id: string(&t["id"])?,
+        now: t["at"].as_i64().ok_or("Missing send time")?,
+        recipients: &json!({"version":1,"items":recipients}),
+        limits: &limits,
+        routing: &routing(t),
+        verification_policy: &json!({"version":1}),
+    };
+    handle(&i, Some(&a))
+}
+
 impl Profile {
     pub fn edit_memory(
         &mut self,
@@ -128,80 +208,21 @@ impl Profile {
     }
     /// The retry digest uses original selections, never the current roster or resolved model.
     pub fn submit(&mut self, request: &Value, task: Option<&Value>) -> Result<Option<String>> {
-        let key = string(&request["clientOperationId"])?;
-        if key.len() > 160 {
-            return Err("Invalid send identifier".into());
-        }
-        let picks = items(&request["mentions"])
-            .iter()
-            .map(|m| Ok((string(&m["name"])?, string(&m["id"])?)))
-            .collect::<Result<Vec<_>>>()?;
-        // Preserve the original digest when no extra selections were made.
-        let mut pins = json!({"model":request["model"],"effort":request["effort"]});
-        if request["skipMemory"] == true {
-            pins["skipMemory"] = json!(true);
-        }
-        if let Some(value) = request.get("personalization") {
-            pins["personalization"] = value.clone();
-        }
-        for pick in items(&request["mentions"]) {
-            if let Some(ids) = pick.get("memberIds") {
-                let mut selection = ids
-                    .as_array()
-                    .ok_or("Invalid department members")?
-                    .iter()
-                    .map(string)
-                    .collect::<Result<Vec<_>>>()?;
-                selection.sort_unstable();
-                let key = string(&pick["id"])?;
-                if !pins["includeEveryone"][key].is_null() {
-                    return Err("Duplicate department selection".into());
-                }
-                pins["includeEveryone"][key] = json!(selection);
+        with_submission(request, task, |i, a| {
+            if let Some(a) = a {
+                return match self.transaction(|tx| admission::admit_in(tx, i, a))? {
+                    admission::Admission::Created(_) => Ok(None),
+                    admission::Admission::Replay(r) => Ok(Some(r.task_id)),
+                };
             }
-        }
-        let i = admission::Intent {
-            project: string(&request["project"])?,
-            task: request["task"].as_str().filter(|s| !s.is_empty()),
-            client_operation_id: key,
-            prompt: string(&request["prompt"])?.trim(),
-            recipients: &picks,
-            pins: &pins,
-            access: request["access"].as_str().unwrap_or("approval"),
-        };
-        let Some(task) = task else {
             #[cfg(unix)]
             if let Some(review) = &self.review {
                 let _snapshot = super::desktop_read::snapshot(&self.db)?;
                 review.verify(&self.db)?;
-                return Ok(admission::lookup(&self.db, &i)?.map(|r| r.task_id));
+                return Ok(admission::lookup(&self.db, i)?.map(|r| r.task_id));
             }
-            return Ok(admission::lookup(&self.db, &i)?.map(|r| r.task_id));
-        };
-        let t = items(&task["turns"]).last().ok_or("Missing turn")?;
-        let mut recipients = vec![];
-        for (field, kind) in [("mentions", "member"), ("departmentMentions", "department")] {
-            for m in items(&t[field]) {
-                recipients.push(json!({"kind":kind,"id":m["id"],"name":m["name"]}));
-            }
-        }
-        let mut limits = t["resources"].clone();
-        limits["version"] = json!(1);
-        let a = admission::Assignment {
-            new_task_id: string(&task["id"])?,
-            title: string(&task["title"])?,
-            defaults: &json!({"version":1}),
-            turn_id: string(&t["id"])?,
-            now: t["at"].as_i64().ok_or("Missing send time")?,
-            recipients: &json!({"version":1,"items":recipients}),
-            limits: &limits,
-            routing: &routing(t),
-            verification_policy: &json!({"version":1}),
-        };
-        match self.transaction(|tx| admission::admit_in(tx, &i, &a))? {
-            admission::Admission::Created(_) => Ok(None),
-            admission::Admission::Replay(r) => Ok(Some(r.task_id)),
-        }
+            Ok(admission::lookup(&self.db, i)?.map(|r| r.task_id))
+        })
     }
 
     fn context<'t>(&self, turn: &'t str, now: i64) -> Result<dispatch::Write<'t>> {
@@ -307,15 +328,20 @@ impl Profile {
             desktop_events::sync(tx, t, now)
         })
     }
-    /// Return whether the newly stopped turn needs inspection before another attempt.
-    pub fn terminal(&mut self, t: &Value, now: i64) -> Result<bool> {
-        let id = string(&t["id"])?;
-        let outcome = terminal_outcome(t)?;
+    pub(super) fn interrupt_open(&mut self, id: &str, now: i64) -> Result<()> {
         let open:Option<String>=self.db.query_row("SELECT max(operation_id) FROM operations WHERE turn_id=? AND state IN ('admitted','running')",[id],|r|r.get(0)).map_err(err)?;
         if let Some(op) = open {
             let w = self.context(id, now)?;
             dispatch::interrupt(&mut self.db, w, &op)?;
         }
+        Ok(())
+    }
+
+    /// Return whether the newly stopped turn needs inspection before another attempt.
+    pub fn terminal(&mut self, t: &Value, now: i64) -> Result<bool> {
+        let id = string(&t["id"])?;
+        let outcome = terminal_outcome(t)?;
+        self.interrupt_open(id, now)?;
         let w = self.context(id, now)?;
         self.transaction(|tx| {
             turns::finish_in(tx, w, outcome, final_text(t))?;
@@ -330,6 +356,20 @@ impl Profile {
     /// The caller retains the original terminal turn. A lost commit acknowledgement
     /// must never append a second answer or finish a different admission.
     pub fn retry_terminal(&mut self, project: &str, task: &str, turn: &Value) -> Result<bool> {
+        if let Some(pending) = self.retry_check(project, task, turn)? {
+            return Ok(pending);
+        }
+        self.terminal(
+            turn,
+            turn["endedAt"].as_i64().ok_or("Missing terminal time")?,
+        )
+    }
+    pub(super) fn retry_check(
+        &self,
+        project: &str,
+        task: &str,
+        turn: &Value,
+    ) -> Result<Option<bool>> {
         #[cfg(unix)]
         if self.review.is_some() {
             return Err("Reviewed recovery requires verification".into());
@@ -351,7 +391,7 @@ impl Profile {
             )
             .map_err(err)?;
         if !committed {
-            return self.terminal(turn, ended);
+            return Ok(None);
         }
         let expected = final_text(turn).map(|text| {
             json!({"version":1,"messageId":format!("final/{id}"),
@@ -367,11 +407,11 @@ impl Profile {
                 |_| Ok(()),
             )
             .map_err(err)?;
-        pending_effects(&self.db, id)
+        pending_effects(&self.db, id).map(Some)
     }
 }
 
-fn terminal_outcome(t: &Value) -> Result<turns::Outcome> {
+pub(super) fn terminal_outcome(t: &Value) -> Result<turns::Outcome> {
     Ok(match string(&t["status"])? {
         "done" => turns::Outcome::Done,
         "partial" => turns::Outcome::Partial,
@@ -382,11 +422,11 @@ fn terminal_outcome(t: &Value) -> Result<turns::Outcome> {
     })
 }
 
-fn final_text(t: &Value) -> Option<&str> {
+pub(super) fn final_text(t: &Value) -> Option<&str> {
     t["text"].as_str().filter(|s| !s.trim().is_empty())
 }
 
-fn pending_effects(db: &rusqlite::Connection, id: &str) -> Result<bool> {
+pub(super) fn pending_effects(db: &rusqlite::Connection, id: &str) -> Result<bool> {
     db.query_row(
         "SELECT EXISTS(SELECT 1 FROM operations WHERE turn_id=? AND state='unknown'
          AND tool_name='ion_dispatch' AND principal_key='chief')",

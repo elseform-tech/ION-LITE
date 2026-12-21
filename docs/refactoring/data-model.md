@@ -366,6 +366,8 @@ flowchart TD
 
 ## Migration and activation
 
+**Offline Lab format.** [SQLite v5](sqlite-v5.md) preserves the 13 base tables. Its four memory tables cover policy, audience-scoped entries, source links and suppression. The [relationship diagram](sqlite-v5.md#1-ownership-and-relationships) and index dictionary define the 17-table target. The migration requires separate format consent. The offline learning session owns writes to v5. Ordinary opens remain read-only.
+
 **Optional Lab extension.** The [v4 migration](../../crates/ion-storage/migrations/004.sql) adds three tables to the v3 base, for 16 total. `memory_settings` holds the project mode and account scope. `department_memory` stores up to 200 notes per department. `forgotten_facts` keeps scoped suppression keys and digests without the forgotten text. See [department memory](department-memory.md) for retention and worker selection. The v3 counts and acceptance matrix below describe the base format.
 
 **Generation layout.** Keep `ION_HOME` or the existing default `~/.ion-lite`. Use a generation-specific directory under `v3/` with a file named `ion.sqlite3`. A restricted, atomically replaced active-profile manifest under the root identifies the verified generation. The old `v2/ion.sqlite3` and Electron source stay untouched. There is one authoritative writer, never dual writes.

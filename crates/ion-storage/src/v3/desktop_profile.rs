@@ -11,7 +11,7 @@ pub struct Profile {
     pub(super) _owner: crate::ProfileLock,
 }
 
-fn create(dir: &Path) -> Result<()> {
+pub(super) fn create(dir: &Path) -> Result<()> {
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -47,6 +47,14 @@ pub(super) fn inventory(dir: &Path, files: &[&str], dirs: &[&str]) -> Result<Vec
                         | "restore.id"
                         | "v3"
                         | "sandbox"
+                        | "memory-v5"
+                        | "before.sqlite3"
+                        | "pending.json"
+                        | "committed.json"
+                        | "learning.sqlite3"
+                        | "learning.sqlite3-journal"
+                        | "learning.init"
+                        | "learning.init-journal"
                         | "ion.sqlite3"
                         | "ion.sqlite3-journal"
                 ) && meta.mode() & 0o077 != 0)
@@ -117,7 +125,7 @@ impl Profile {
         inventory(
             &dir,
             &["ion.sqlite3", "ion.sqlite3-journal", "connection.json"],
-            &[],
+            &[hybrid::DIR],
         )?;
         let mut db = Connection::open_with_flags(
             &path,
@@ -136,7 +144,7 @@ impl Profile {
               VALUES(1,lower(hex(randomblob(16))),lower(hex(randomblob(16))),0,lower(hex(randomblob(16))),'fresh',unixepoch()*1000,unixepoch()*1000)").map_err(err)?;
             tx.commit().map_err(err)?;
         }
-        memory::check_schema(&db)?;
+        hybrid::check_open(&db)?;
         let identity:String=db.query_row("SELECT json_array('desktop-sandbox-v3',profile_id,generation_id) FROM profile
             WHERE singleton=1 AND source_kind='fresh' AND activated_at IS NOT NULL
             AND (SELECT foreign_keys FROM pragma_foreign_keys)=1
@@ -160,7 +168,7 @@ impl Profile {
                 return Err("Desktop sandbox identity mismatch".into());
             }
         }
-        Ok(Self {
+        hybrid::finish_open(Self {
             db,
             #[cfg(unix)]
             review: None,

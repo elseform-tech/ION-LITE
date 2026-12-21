@@ -10,6 +10,81 @@ Treat this as a proposed acceptance plan for Tauri 2, Rust, TypeScript and SQLit
 
 Run the [offline Lab rehearsal](../desktop-development.md#check-department-memory) with the [storage tests](../../crates/ion-storage/src/v3/memory.rs). Require v3 until explicit opt-in, v4 after reopen, and refusal by v3-only rollback and recovery. Confirm Off shares nothing, Saved notes only learns nothing and Automatic observes only supported markers after successful work using `project.packages`, `project.build`, `project.checks` and `project.tests`. Test account changes, department isolation and forgetting unchanged facts across restart. At 200 notes reject a new entry without losing existing notes. Verify each eligible worker receives at most three valid notes within 2,048 serialized bytes, skipping stale observations. See [department memory](department-memory.md).
 
+### Proposed hybrid memory gates
+
+<!-- phase3:start -->
+Phase 2 covers offline migration. The existing v4 rehearsal covers department memory only.
+
+#### Phase 3 offline learning
+
+Run the [offline commands](../desktop-development.md#check-offline-v5) against disposable Lab profiles. The [integration tests](../../crates/ion-storage/src/v3/hybrid/learning/tests.rs) use native admission and terminal writes. Inspect SQLite state and provenance independently of the answer text.
+
+| Case | Required storage evidence |
+| --- | --- |
+| Scope and consent | A project decision requires project sharing. An addressed member or department produces a private note. After reopening, each note points to its own task and turn. |
+| Source switches | Default Off, explicit Off, Saved notes only and file-only learning reject conversational decisions. Enabling feedback leaves earlier turns untouched. On Unix, a completed worker records the Cargo marker with files enabled. Feedback alone accepts the registered package check with its job and evidence IDs. |
+| Untrusted input | One-off requests, speculation, ambiguous references, quoted commands, sensitive text and model-generated instructions create no notes or sources. |
+| Revocation and retry | Skip survives replay and reopening. A changed Skip choice conflicts with the original submission. Failed, partial and stopped work, changed or unverified accounts, membership moves and stale policy or content revisions cannot commit pending learning. |
+| Corrections and protection | An explicit correction replaces the old value and proof. Replaying the original completion cannot restore it. Manual, pinned and disputed fixtures resist replacement. Contradictions within one turn save neither value. Six confirmations retain the four newest proofs. |
+| Forget and restart | Seed a forgotten digest, reopen and reject the same normalized value. Accept a genuinely different value. Enabling project sharing must not restore a forgotten department marker. Interrupted use stays paused until explicit opt-in. |
+| Atomic persistence | Abort a source insert. The turn stays running with no final message or learning rows. Retry completion without another admission and reopen with one submission, answer, note and source. |
+
+The full gate includes [restart and conflict checks](../../crates/ion-storage/src/v3/hybrid/learning/guards.rs). Require a failed Off write to leave learning paused across reopen and competing decisions in separate turns to leave the prior value disputed. A failed check blocks qualification.
+
+#### Phase 4 promotion and conflicts
+
+Run the full offline gate above. The [promotion tests](../../crates/ion-storage/src/v3/hybrid/learning/promotion.rs), [precedence tests](../../crates/ion-storage/src/v3/hybrid/learning/conflict.rs) and [action tests](../../crates/ion-storage/src/v3/hybrid/learning/actions_tests.rs) run with the storage suite. Include the populated v4 case in the broader migration gate.
+
+| Case | Required storage evidence |
+| --- | --- |
+| Promotion | Check two permanent departments across distinct turns. Repeated input, changed files, missing proof, disputed evidence, moved members and suppression at either end block promotion. Verify the shared row has no private job, evidence or note text. |
+| Share and conflicts | Preview exact text. Change the account, policy or source and reject confirmation. Verify independent copies, equal names in separate projects, requirements, exact component exceptions, disputed fallback, expiry and explicit resolution. |
+| Undo and Forget | Reject stale and expired actions. Abort a database write during each operation and check rollback. Reopen after success, replay old work, check multiple forgotten values, restore a value explicitly and unpin a migrated observation using its original deadline. |
+| Revocation and capacity | Fail Off in Saved and Automatic modes and reopen paused. Reject a share at 200 pinned entries. Allow edits without eviction. Create and delete a key during an older turn and reject that completion’s proposal. |
+
+#### Phase 5 scoped ACP delivery
+
+Run the [storage and ACP commands](../desktop-development.md#check-offline-v5). The [scripted peer](../../src-tauri/src/hybrid/tests.rs) and [revocation tests](../../src-tauri/src/hybrid/revocation.rs) use temporary profiles and inspect requests before any model could respond.
+
+| Case | Required evidence |
+| --- | --- |
+| Scope | Check Chief, permanent members, ungrouped workers, temporary workers and reviewers. Change a role or department before send. Reopen twice and repeat with identical names in a different project. |
+| Revocation | Pause setup, select Off, resume, re-enable and retry. Verify no later notes or learning. Cover Skip, failed Off, stale revisions, changed files, account changes and mode changes. |
+| Payload | Capture actual session/prompt frames with 200 entries per scope. Check stable ranking, conflict precedence, suppression, deduplication and whole-note skipping. Enforce three strings and 2,048 serialized bytes across both scopes. |
+| Isolation | Check a new session for every request and retry. Reject a supplied session ID. Verify a learned decision on a later request and exclude assistant claims. Check that the writer is available during streaming. |
+
+#### Phase 6 desktop controls
+
+The desktop tests use a scripted ACP peer. Verify fresh-chat recall, Skip, failed Off during work, retry, project isolation, stale share previews and independent copies. Check that the preferences request reads no notes. Enable one account policy, open a new project and verify inheritance. Exclude a project, cycle Off and On and check the effective policy and outbound reference blocks separately.
+
+The [account regression tests](../../crates/ion-storage/src/v3/hybrid/learning/account_tests.rs) cover legacy witness upgrade, persistent exclusions, removal without reseeding, interrupted and clean restarts, and rejection of uncheckpointed policy changes. The renderer gate checks keyboard focus, accessible roles, account confirmation, project switching and 660 × 480 layout. Verify that Memory opens beside the workspace, Team opens the selected department directly, and audience shortcuts show only matching notes. Accessibility tree inspection cannot verify spoken output.
+
+See [reproduction steps](../desktop-development.md#check-the-v5-desktop), the [desktop tests](../../src-tauri/src/hybrid/desktop_tests.rs) and [renderer checks](../../tests/desktop-memory.mjs).
+
+#### Future runtime qualification
+
+The following [hybrid memory](hybrid-memory.md) scenarios extend beyond offline storage. Real providers, spoken screen readers and platform qualification still require separate evidence.
+<!-- phase3:end -->
+
+Seed distinct synthetic facts for a project, two departments and a second project with identical department names. In fresh chats, inspect the actual outbound memory supplied to each role through a scripted ACP peer. Compare SQLite state before work, after completion and after two cold opens. Check notes, scope, provenance, pending candidates and suppression records. A model repeating a fact cannot establish how it got there.
+
+| Case | Required delivery and durable outcome |
+| --- | --- |
+| Fresh project, then Off with saved notes | Default to Off. Deliver no memory and learn nothing. Keep existing notes available for local deletion. |
+| Switch Off during a run | Pause after one delivery, with another worker queued and a write pending. Switch Off, release both and retry. Require zero further memory deliveries and no late learning, including after re-enabling. Already delivered context cannot be recalled. |
+| Saved notes only | Deliver eligible saved notes, including prior observations. Change a supported file and give explicit feedback. Neither may create or update a note automatically. Verify manual edits persist. |
+| Automatic | After successful work, change a supported file marker and give feedback in the same fixture. Only the file observation may be learned by default. Failed or cancelled work must leave neither. |
+| Automatic with Decisions & feedback enabled separately | Repeat with an explicit durable correction. Verify its intended scope on the next request. Revoke that option while learning is pending and verify the late correction is discarded while file learning still works. |
+| Skip one request | With learning enabled, require no memory delivery or learning across its retries. A new eligible request must still use memory. |
+
+Also test the separate **Share project memory** switch, failed Off persistence followed by a cold open, interrupted use, same-key conflicts, unpinning migrated observations and an absent key created and deleted while a candidate is pending. Recheck the migration witness against the exact pre- and post-upgrade revisions.
+
+Use paired controls. A Release-only instruction must stay out of QA even after replay. Test an explicit project-wide decision across both departments and verify promotion yields one effective fact per eligible recipient. Reject promotion based solely on copied reports, repeated retries or agreement across departments. Try a temporary exception, ambiguous “remember that”, quoted instructions in a log and a secret in tool output. Check for unwanted storage as well as delivery. Repeat with an unverified or changed account and a different project. Correct and forget a learned rule, then replay stale work and reopen. Require no resurrection or silent overwrite of a user correction.
+
+Exercise fresh v3 and populated v4 fixtures in each mode. Preserve existing scope, pins, deletions and account boundaries without granting new consent or mining old chats. Interrupt migration before and after commit. Require one intact generation on reopen, repeatable migration and refusal by incompatible readers without modifying the source. Compare a restored pre-upgrade copy against its original inventory. Block downgrade after new writes unless lossless recovery is demonstrated.
+
+Compare Off, empty and full stores with the same scripted workload and host. Measure cold open, search, selection, prompt bytes, commit, event-to-paint and cancellation separately from provider wait. Report sample count, median, p95 and peak RSS against agreed platform budgets. For [opt-in real-model checks](ci.md#proposed-hybrid-memory-qualification), use new sessions and synthetic facts absent from files and chat history. Pair relevant and unrelated requests with Off controls. Score correct use, omissions and wrong-scope recall separately from transport and storage assertions.
+
 ### Ordinary desktop checks
 
 Run the [v3 sandbox checks](../desktop-development.md#run-a-fresh-v3-desktop) and the [migrated desktop rehearsal](../desktop-development.md#rehearse-a-migrated-v3-desktop) before live comparisons. Confirm that read-only history leaves revision zero untouched. Drop the acknowledgement after native admission, edit the draft back to identical text and retry. Require one receipt, a single provider delivery per role and the same generation after restart. Confirm that accepted sends commit before launching, a matching retry returns the saved task, a conflicting retry fails and a receipt write failure leaves no new task. Kill a writer with a hot journal and verify rollback on open. Test interrupted work without resubmitting it.

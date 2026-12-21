@@ -41,7 +41,7 @@ pub enum Database {
         debug_assertions,
         all(unix, any(feature = "recovery-package", feature = "v3-package"))
     ))]
-    V3(ion_storage::v3::desktop_profile::Profile),
+    V3(crate::lab::Lab),
 }
 impl Database {
     pub fn load(&self) -> Reply {
@@ -100,6 +100,10 @@ pub struct Desktop {
     pub connection: Value,
     #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
     pub memory_account: Option<String>,
+    #[cfg(debug_assertions)]
+    pub consent_epoch: String,
+    #[cfg(debug_assertions)]
+    pub failed_off: bool,
     pub models: Value,
     pub home: PathBuf,
     pub failure: Option<String>,
@@ -146,7 +150,12 @@ impl Desktop {
     pub fn offline(home: &Path, custody: &Path) -> Result<Self, String> {
         let lab = crate::migration_scope::recovery_lab(home, custody)?;
         let profile = ion_storage::v3::recovery::offline(lab, custody)?;
-        Self::with_database(home, json!({"reviewed":true}), Database::V3(profile), None)
+        Self::with_database(
+            home,
+            json!({"reviewed":true}),
+            Database::V3(crate::lab::Lab::Standard(profile)),
+            None,
+        )
     }
     #[cfg(all(debug_assertions, any(test, ion_visual_oracle)))]
     pub fn reviewed(
@@ -190,7 +199,12 @@ impl Desktop {
         if !activate {
             profile = ion_storage::v3::recovery::pin(profile)?;
         }
-        let mut state = Self::with_database(home, connection, Database::V3(profile), Some(epoch))?;
+        let mut state = Self::with_database(
+            home,
+            connection,
+            Database::V3(crate::lab::Lab::Standard(profile)),
+            Some(epoch),
+        )?;
         crate::migration_scope::validate(home, path, &state.projects)?;
         state.migration_source = Some(path.to_owned());
         if let Recovery::Activate(prompt) | Recovery::Renew { prompt, .. } = mode {
@@ -204,9 +218,47 @@ impl Desktop {
         connection: Value,
         mut profile: ion_storage::v3::desktop_profile::Profile,
     ) -> Result<Self, String> {
+        if profile
+            .db
+            .query_row("PRAGMA query_only", [], |row| row.get::<_, bool>(0))
+            .map_err(|e| e.to_string())?
+        {
+            return Err("SQLite v5 is available for offline verification only. Use a separate v3 or v4 Lab profile for chat.".into());
+        }
         profile.recover(now() as i64)?;
         let epoch = profile.epoch()?;
-        Self::with_database(home, connection, Database::V3(profile), Some(epoch))
+        Self::with_database(
+            home,
+            connection,
+            Database::V3(crate::lab::Lab::Standard(profile)),
+            Some(epoch),
+        )
+    }
+    #[cfg(debug_assertions)]
+    pub fn hybrid(home: &Path, connection: Value, consent: &str) -> Result<Self, String> {
+        use ion_storage::v3::{
+            desktop_profile::Profile,
+            hybrid::{learning::Session, upgrade},
+        };
+        let mut profile = Profile::open(home)?;
+        let version: i64 = profile
+            .db
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        match consent {
+            "upgrade" => upgrade(&mut profile,true)?,
+            "1" if version==5 => (),
+            _=>return Err("Use a disposable Lab. ION_V5_SANDBOX=upgrade explicitly converts it to SQLite v5. Older builds cannot open this format.".into())
+        }
+        let epoch = profile.epoch()?;
+        let mut session = Session::open(profile)?;
+        session.recover(now() as i64)?;
+        Self::with_database(
+            home,
+            connection,
+            Database::V3(crate::lab::Lab::Hybrid(Box::new(session))),
+            Some(epoch),
+        )
     }
     fn with_database(
         home: &Path,
@@ -241,6 +293,10 @@ impl Desktop {
             connection,
             #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
             memory_account: None,
+            #[cfg(debug_assertions)]
+            consent_epoch: id(),
+            #[cfg(debug_assertions)]
+            failed_off: false,
             models: json!([]),
             home: home.into(),
             failure: None,
@@ -281,7 +337,7 @@ impl Desktop {
         for p in projects.as_array_mut().unwrap() {
             #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
             if matches!(self.store, Database::V3(_)) && self.connection["reviewed"] != true {
-                p["departmentMemory"] = json!(true);
+                p["departmentMemory"] = self.memory_feature();
             }
             if let Some((task, turn)) = self.pending_finals.get(text(&p["id"])) {
                 p["pendingSave"] = json!({"task":task,"turn":turn["id"]});
@@ -363,6 +419,7 @@ impl Desktop {
     }
     #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
     fn retry_save(&mut self, project: &str, data: &Value) -> Reply {
+        let scope = self.scope();
         let expired = "This save is no longer pending.";
         let (task, turn) = self.pending_finals.get(project).ok_or(expired)?;
         let head = &self.project(project)?["tasks"][0];
@@ -380,7 +437,7 @@ impl Desktop {
         };
         // Only the host's retained result is writable. Never re-enter the agent.
         let pending = profile
-            .retry_terminal(project, task, turn)
+            .retry_task(project, task, turn, &scope)
             .map_err(|_| SAVE_ERROR)?;
         let (_, mut saved) = self.pending_finals.remove(project).unwrap();
         crate::memory::strip(&mut saved);
@@ -411,9 +468,11 @@ impl Desktop {
     // The caller holds the same mutex through admission and launch registration.
     pub fn send(&mut self, state: &Shared, data: &Value) -> Result<(Value, Option<Run>), String> {
         #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+        let scope = self.scope();
+        #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
         if self.epoch.is_some()
             && let Database::V3(profile) = &mut self.store
-            && let Some(task) = profile.submit(data, None)?
+            && let Some(task) = profile.admit_task(data, None, &scope)?
         {
             return Ok((json!(task), None));
         }
@@ -471,18 +530,7 @@ impl Desktop {
                 let reply = match text(&d["decision"]) {
                     "decline" => Value::Bool(false),
                     "accept" if req["kind"] != "question" => Value::Bool(true),
-                    "answer" if req["kind"] == "question" => {
-                        let mut answer = json!({});
-                        for q in list(&req["questions"]) {
-                            let key = text(&q["id"]);
-                            let a = text(&d["answers"][key]["answers"][0]).trim();
-                            if a.is_empty() {
-                                return Err("Answer each question.".into());
-                            }
-                            answer[key] = json!({"answers":[a]})
-                        }
-                        json!({"answers":answer})
-                    }
+                    "answer" if req["kind"] == "question" => question_reply(req, d)?,
                     _ => return Err("Choose a valid decision.".into()),
                 };
                 let _ = self.requests.remove(pos).reply.send(reply);
@@ -554,10 +602,12 @@ impl Desktop {
             }
         }
         #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+        let scope = self.scope();
+        #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
         if matches!(route, "/api/turn" | "/api/chat")
             && let Database::V3(profile) = &mut self.store
         {
-            let result = crate::history::save(profile, &mut next, route, d);
+            let result = crate::history::save(profile, &mut next, route, d, &scope);
             self.check_save(result)?;
             #[cfg(debug_assertions)]
             if route == "/api/turn" {
@@ -600,6 +650,10 @@ impl Desktop {
 pub struct Run {
     #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
     pub memory: Option<crate::memory::Policy>,
+    #[cfg(debug_assertions)]
+    pub hybrid: bool,
+    #[cfg(debug_assertions)]
+    pub account: Option<String>,
     pub state: Shared,
     pub project: String,
     pub task: String,
@@ -623,6 +677,10 @@ impl Run {
             state: state.clone(),
             #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
             memory: desktop.memory_policy(project),
+            #[cfg(debug_assertions)]
+            hybrid: desktop.is_hybrid(),
+            #[cfg(debug_assertions)]
+            account: desktop.memory_account.clone(),
             project: project.into(),
             task: task.into(),
             turn,
@@ -796,15 +854,7 @@ impl Run {
                 }
                 Ok(answer) => {
                     t["text"] = answer;
-                    let missing = list(&t["mentions"]).iter().any(|m| {
-                        !list(&t["jobs"])
-                            .iter()
-                            .any(|j| j["botId"] == m["id"] && j["status"] == "done")
-                    }) || list(&t["departmentMentions"]).iter().any(|m| {
-                        !list(&t["jobs"])
-                            .iter()
-                            .any(|j| j["department"]["id"] == m["id"] && j["status"] == "done")
-                    });
+                    let missing = missing_assignment(t);
                     if missing {
                         t["dispatchError"] = json!(
                             "A requested teammate or department did not complete its assignment."
@@ -831,6 +881,8 @@ impl Run {
         d.runs.remove(&self.project);
         self.cancel.store(true, Ordering::Release);
         #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
+        let scope = d.scope();
+        #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
         if let Database::V3(profile) = &mut d.store {
             if account_unverified && t["status"] == "failed" {
                 t["error"] = json!("account_unverified");
@@ -846,11 +898,13 @@ impl Run {
                 t["memoryScope"] = json!(memory.scope);
                 t["memoryFacts"] = facts;
             }
-            let result = profile.terminal(t, ended as i64).map(|pending| {
-                if pending {
-                    t["effectState"] = json!("pending");
-                }
-            });
+            let result = profile
+                .complete_task(t, ended as i64, &scope)
+                .map(|pending| {
+                    if pending {
+                        t["effectState"] = json!("pending");
+                    }
+                });
             if d.check_save(result).is_ok() {
                 crate::memory::strip(t);
                 d.projects = projects;
@@ -902,4 +956,29 @@ fn stop_activity(item: &mut Value) {
             }
         }
     }
+}
+
+fn question_reply(req: &Value, d: &Value) -> Reply {
+    let mut answer = json!({});
+    for q in list(&req["questions"]) {
+        let key = text(&q["id"]);
+        let a = text(&d["answers"][key]["answers"][0]).trim();
+        if a.is_empty() {
+            return Err("Answer each question.".into());
+        }
+        answer[key] = json!({"answers":[a]})
+    }
+    Ok(json!({"answers":answer}))
+}
+
+fn missing_assignment(t: &Value) -> bool {
+    list(&t["mentions"]).iter().any(|m| {
+        !list(&t["jobs"])
+            .iter()
+            .any(|j| j["botId"] == m["id"] && j["status"] == "done")
+    }) || list(&t["departmentMentions"]).iter().any(|m| {
+        !list(&t["jobs"])
+            .iter()
+            .any(|j| j["department"]["id"] == m["id"] && j["status"] == "done")
+    })
 }

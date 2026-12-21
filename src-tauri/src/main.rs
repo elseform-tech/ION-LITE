@@ -19,6 +19,13 @@ mod flows;
     all(unix, any(feature = "recovery-package", feature = "v3-package"))
 ))]
 mod history;
+#[cfg(debug_assertions)]
+pub mod hybrid;
+#[cfg(any(
+    debug_assertions,
+    all(unix, any(feature = "v3-package", feature = "recovery-package"))
+))]
+mod lab;
 mod media;
 #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
 mod memory;
@@ -384,6 +391,48 @@ fn guard_quit(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+#[cfg(all(debug_assertions, target_os = "macos", ion_visual_oracle))]
+fn reviewed_mode() -> Result<Recovery, Box<dyn std::error::Error>> {
+    let mode = match std::env::var("ION_REVIEWED_RESTORE").as_deref() {
+        Ok("activate") => Recovery::Activate(std::env::var("ION_REVIEWED_PROMPT")?),
+        Ok("renew") => Recovery::Renew {
+            prompt: std::env::var("ION_REVIEWED_PROMPT")?,
+            previous: std::env::var("ION_REVIEWED_PREVIOUS")?,
+        },
+        Ok("offline") if std::env::var_os("ION_REVIEWED_PROMPT").is_none() => Recovery::Offline,
+        Ok("reopen") if std::env::var_os("ION_REVIEWED_PROMPT").is_none() => Recovery::Reopen,
+        _ => return Err("Unknown recovery exercise".into()),
+    };
+    Ok(mode)
+}
+
+fn sandbox_requested(hybrid: bool, migrating: bool) -> Result<bool, &'static str> {
+    if !hybrid && !migrating && std::env::var_os("ION_V3_SANDBOX").is_none() {
+        return Ok(false);
+    }
+    if hybrid && (!cfg!(debug_assertions) || migrating) {
+        return Err("Hybrid memory requires a separate debug sandbox.");
+    }
+    if std::env::var("ION_V3_SANDBOX").as_deref() != Ok("1")
+        || std::env::var_os("ION_HOME").is_none()
+    {
+        return Err("Supply ION_V3_SANDBOX=1 and an explicit disposable ION_HOME.");
+    }
+    Ok(true)
+}
+
+#[cfg(debug_assertions)]
+fn mark_memory_clean(window: &tauri::Window) {
+    if let Some(state) = window.try_state::<Shared>()
+        && let Ok(mut d) = state.lock()
+        && d.runs.is_empty()
+        && let Database::V3(lab::Lab::Hybrid(s)) = &mut d.store
+        && s.mark_clean().is_err()
+    {
+        eprintln!("Memory paused. Choose a mode on next open.");
+    }
+}
+
 fn main() {
     if cfg!(feature = "recovery-package") {
         #[cfg(all(unix, feature = "recovery-package"))]
@@ -514,14 +563,8 @@ fn main() {
                 .unwrap_or(app.path().home_dir()?.join(".ion-lite"));
             let c = connection::config(&home, &runtime(app.handle()));
             let source = std::env::var_os("ION_V3_MIGRATE_FROM").map(PathBuf::from);
-            let mut state = if source.is_some() || std::env::var_os("ION_V3_SANDBOX").is_some() {
-                if std::env::var("ION_V3_SANDBOX").as_deref() != Ok("1")
-                    || std::env::var_os("ION_HOME").is_none()
-                {
-                    return Err(
-                        "Supply ION_V3_SANDBOX=1 and an explicit disposable ION_HOME.".into(),
-                    );
-                }
+            let hybrid = std::env::var_os("ION_V5_SANDBOX");
+            let mut state = if sandbox_requested(hybrid.is_some(), source.is_some())? {
                 #[cfg(debug_assertions)]
                 {
                     match source {
@@ -531,26 +574,7 @@ fn main() {
                                 std::env::var_os("ION_RECOVERY_CUSTODY")
                                     .ok_or("Missing custody")?,
                             );
-                            let mode = match std::env::var("ION_REVIEWED_RESTORE").as_deref() {
-                                Ok("activate") => {
-                                    Recovery::Activate(std::env::var("ION_REVIEWED_PROMPT")?)
-                                }
-                                Ok("renew") => Recovery::Renew {
-                                    prompt: std::env::var("ION_REVIEWED_PROMPT")?,
-                                    previous: std::env::var("ION_REVIEWED_PREVIOUS")?,
-                                },
-                                Ok("offline")
-                                    if std::env::var_os("ION_REVIEWED_PROMPT").is_none() =>
-                                {
-                                    Recovery::Offline
-                                }
-                                Ok("reopen")
-                                    if std::env::var_os("ION_REVIEWED_PROMPT").is_none() =>
-                                {
-                                    Recovery::Reopen
-                                }
-                                _ => return Err("Unknown recovery exercise".into()),
-                            };
+                            let mode = reviewed_mode()?;
                             Desktop::reviewed(&home, c, &path, &custody, mode)?
                         }
                         #[cfg(all(target_os = "macos", ion_visual_oracle, not(feature = "slim")))]
@@ -576,6 +600,9 @@ fn main() {
                             d
                         }
                         Some(path) => Desktop::migrated(&home, c, &path)?,
+                        None if hybrid.is_some() => Desktop::hybrid(
+                            &home, c, hybrid.as_deref().and_then(|v| v.to_str()).unwrap_or_default(),
+                        )?,
                         None => Desktop::sandbox(&home, c)?,
                     }
                 }
@@ -613,6 +640,10 @@ fn main() {
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             if matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
                 let _ = window.run_on_main_thread(dictation::cancel_on_main_thread);
+            }
+            #[cfg(debug_assertions)]
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                mark_memory_clean(window);
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let Some(state) = window.try_state::<Shared>() else {

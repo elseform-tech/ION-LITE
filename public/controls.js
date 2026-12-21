@@ -97,10 +97,12 @@ const landscape = () => `<div class="vista" aria-hidden="true">
     <g fill="var(--near)">${[14,50,59,101,132,415,428,464,478].map((x,i)=>`<path transform="translate(${x} ${115+Math.min(x,480-x)*.28}) scale(${[1,.9,.55,.72,.56][i%5]})" d="M0 -47l-8 22h4l-10 18h6L-18 9h36L8-7h6L4-25h4Z"/>`).join('')}</g>
   </svg>${avatar('chief')}</div>`
 
-export function connect(post, modal, refresh, currentProject, sync, reveal) {
+export function connect(post, modal, refresh, currentProject, sync, reveal, esc) {
   function show(initial = 'look') {
+    const owner = currentProject()
     const sections = [['look','Appearance',sun],['team','Team limits',teamIcon],['server','Codex',icons.cpu]]
-    if (currentProject()?.recovery) sections.splice(1)
+    if (owner?.departmentMemory?.v5) sections.splice(2,0,['memory','Memory',icons['file-description']])
+    if (owner?.recovery) sections.splice(1)
     modal('Settings', `<div id="preferences">
       <nav aria-label="Settings">${sections.map(([key,label,icon])=>`<button data-settings="${key}" aria-controls="prefs-${key}">${icon}${label}</button>`).join('')}</nav>
       <section id="prefs-look" aria-label="Appearance">
@@ -110,42 +112,13 @@ export function connect(post, modal, refresh, currentProject, sync, reveal) {
         <label class="motion-switch">Animate avatars<input type="checkbox" role="switch" id="animate"></label>
       </section>
       <section id="prefs-team" aria-label="Team limits" hidden></section>
+      <section id="prefs-memory" aria-label="Memory" hidden></section>
       <section id="prefs-server" aria-label="Codex" hidden><h3>Codex connection</h3><div id="server"></div></section>
     </div>`)
     const prefs = document.getElementById('preferences')
-    const tabs = prefs.querySelectorAll('[data-settings]')
-    function activate(tab) {
-      for (const button of tabs) {
-        button.setAttribute('aria-pressed',button === tab)
-        document.getElementById(button.getAttribute('aria-controls')).hidden = button !== tab
-      }
-    }
-    for (const tab of tabs) tab.onclick = () => activate(tab)
-    activate([...tabs].find(tab=>tab.dataset.settings === initial) || tabs[0])
-    prefs.querySelector('#prefs-team').append(resourcesPanel(currentProject(),async (action,data)=>{
-      await post(action,data)
-      await sync()
-    }))
-    if (currentProject()?.departmentMemory && !currentProject().recovery) {
-      prefs.querySelector('#prefs-team').insertAdjacentHTML('beforeend','<button class="option" data-memory-department="">Department memory</button>')
-    }
-    const animate = prefs.querySelector('#animate')
-    animate.checked = !document.documentElement.hasAttribute('data-static')
-    animate.onchange = () => {
-      document.documentElement.toggleAttribute('data-static',!animate.checked)
-      localStorage.setItem('ionMotion',animate.checked ? 'on' : 'off')
-    }
-    const appearance = prefs.querySelector('#appearance')
-    appearance.value = localStorage.getItem('ionTheme') || 'system'
-    const choices = prefs.querySelectorAll('[data-scheme]')
-    appearance.onchange = () => {
-      for (const button of choices) button.setAttribute('aria-pressed',button.dataset.scheme === appearance.value)
-    }
-    appearance.onchange()
-    for (const button of choices) button.onclick = () => {
-      appearance.value = button.dataset.scheme
-      appearance.dispatchEvent(new Event('change',{bubbles:true}))
-    }
+    settingsTabs(prefs,initial,owner,post,esc)
+    teamSettings(prefs,owner,post,sync)
+    appearanceSettings(prefs)
     paint()
   }
 
@@ -219,4 +192,56 @@ export function connect(post, modal, refresh, currentProject, sync, reveal) {
   }
   run('status').finally(reveal)
   return show
+}
+
+function settingsTabs(prefs,initial,owner,post,esc) {
+  const tabs = prefs.querySelectorAll('[data-settings]')
+  const memory = prefs.querySelector('#prefs-memory')
+  function activate(tab) {
+    for (const button of tabs) {
+      button.setAttribute('aria-pressed',button === tab)
+      document.getElementById(button.getAttribute('aria-controls')).hidden = button !== tab
+    }
+    if (!memory.hidden && !memory.childElementCount) loadMemory(memory,owner,post,esc)
+  }
+  for (const tab of tabs) tab.onclick = () => activate(tab)
+  activate([...tabs].find(tab=>tab.dataset.settings === initial) || tabs[0])
+}
+
+export function loadMemory(memory,owner,post,esc,department='') {
+  memory.innerHTML = '<p role="status">Loading…</p>'
+  import('./hybrid-memory.js').then(({memoryPanel})=>{
+    if (memory.isConnected) return memoryPanel(memory,owner,department,post,esc)
+  })
+    .catch(error=>{ memory.textContent = error.message })
+}
+
+function appearanceSettings(prefs) {
+  const animate = prefs.querySelector('#animate')
+  animate.checked = !document.documentElement.hasAttribute('data-static')
+  animate.onchange = () => {
+    document.documentElement.toggleAttribute('data-static',!animate.checked)
+    localStorage.setItem('ionMotion',animate.checked ? 'on' : 'off')
+  }
+  const appearance = prefs.querySelector('#appearance')
+  appearance.value = localStorage.getItem('ionTheme') || 'system'
+  const choices = prefs.querySelectorAll('[data-scheme]')
+  appearance.onchange = () => {
+    for (const button of choices) button.setAttribute('aria-pressed',button.dataset.scheme === appearance.value)
+  }
+  appearance.onchange()
+  for (const button of choices) button.onclick = () => {
+    appearance.value = button.dataset.scheme
+    appearance.dispatchEvent(new Event('change',{bubbles:true}))
+  }
+}
+
+function teamSettings(prefs,owner,post,sync) {
+  prefs.querySelector('#prefs-team').append(resourcesPanel(owner,async (action,data)=>{
+    await post(action,data)
+    await sync()
+  }))
+  if (owner?.departmentMemory && !owner.departmentMemory.v5 && !owner.recovery) {
+    prefs.querySelector('#prefs-team').insertAdjacentHTML('beforeend','<button class="option" data-memory-department="">Department memory</button>')
+  }
 }

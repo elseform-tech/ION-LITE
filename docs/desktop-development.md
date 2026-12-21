@@ -152,6 +152,60 @@ node tools/visual-oracle.mjs --v3 --memory
 
 In V3 Lab, open **Team → Memory** for a permanent department. The project starts **Off**. Saving **Saved notes only** or **Automatic** upgrades the whole lab database to v4. Keep separate v3 profiles for rollback and recovery. Both enabled modes support manual notes. Automatic also observes local package, build, Python configuration and test markers after successful work. See [department memory](refactoring/department-memory.md) and [acceptance checks](refactoring/testing.md#department-memory-gates).
 
+### Check the offline v5 migration
+
+Run these from the repository root on macOS or Linux with the debug build prepared. Tests create disposable profiles. No model or account is required.
+
+```sh
+cargo test --locked --offline -p ion-storage --test v5_schema
+cargo test --locked --offline -p ion-storage --lib v3::hybrid
+cargo test --locked --offline -p ion-lite v5_rehearsal_refuses_chat_before_provider_setup
+```
+
+[Phase 2](refactoring/sqlite-v5.md#version-transition) has no upgrade button or startup conversion. The explicit storage call or an explicit debug Lab upgrade converts the sandbox. Standard chat and downgrade tools still refuse v5. Keep the entire disposable generation together, including its private backup. A snapshot contains chat history and account-scoped notes.
+
+#### Check offline v5
+
+Phases 3 through 5 exercise the [learning writer](../crates/ion-storage/src/v3/hybrid/learning/mod.rs) in disposable SQLite profiles. From the repository root with locked dependencies cached, run the storage integration cases first, then the full learning gate.
+
+```sh
+cargo test --locked --offline -p ion-storage --lib v3::hybrid::learning::tests::
+cargo test --locked --offline -p ion-storage --lib v3::hybrid::learning::
+cargo test --locked --offline -p ion-acp reference::
+cargo test --locked --offline -p ion-lite hybrid::
+```
+
+Confirm each filter runs tests and reports zero failures. The second command also checks extraction, file evidence, promotion, conflict resolution, Undo and Forget. Run the broader migration gate to verify unpinning across a v4 upgrade. A focused pass cannot clear a failing full gate. The broader `v3::hybrid` command above includes both migration and learning.
+
+The [learning](refactoring/testing.md#phase-3-offline-learning) and [promotion](refactoring/testing.md#phase-4-promotion-and-conflicts) matrices check committed rows and source links. These commands use synthetic inputs and require no account or provider. The final two commands check [Phase 5 delivery](refactoring/testing.md#phase-5-scoped-acp-delivery). On macOS and Linux the debug host starts an isolated Python 3 peer over stdio. Its temporary request captures stay local. The desktop tests also cover v5 settings and opt-out with a scripted account. Real-model recall needs separate qualification.
+
+#### Check the v5 desktop
+
+Use a disposable Mac or Linux debug Lab. **The upgrade is irreversible for this copy.** Older versions cannot open it. No standard profile changes. Run the synthetic tests first. The browser test requires Chrome or an executable path in `CHROME_BIN` and uses a temporary profile with a mock keychain.
+
+```sh
+npm run prepare:desktop
+node tests/desktop-memory.mjs
+cargo test --locked --offline -p ion-lite hybrid::desktop_tests
+cargo test --locked --offline -p ion-storage --lib hybrid::learning::dashboard
+cargo test --locked --offline -p ion-storage --lib hybrid::learning::account_tests
+```
+
+For manual checks, point `ION_ACP_EXECUTABLE` at a trusted test adapter supporting account status. Without an override the app uses the configured provider and can send real prompts. This example creates a new disposable profile and a separate workspace.
+
+```sh
+cargo build --locked --offline -p ion-lite --features custom-protocol
+lab=$(mktemp -d)
+mkdir "$lab/Orchard"
+ION_HOME="$lab/profile" ION_V3_SANDBOX=1 ION_V5_SANDBOX=upgrade target/debug/ion-lite --project="$lab/Orchard"
+```
+
+Use `ION_V5_SANDBOX=1` on later launches to require an existing v5 database. The debug path refuses migration sources and recovery profiles. In **Settings → Memory**, check that **Off** is the default and the preferences request reads no notes. Select **Automatic**, opt into **Decisions & feedback** and **Share project memory**, then save. This choice applies to current and future projects for the verified account in this local profile. No cloud sync occurs.
+
+Send a synthetic decision through the scripted peer. Open **Memory** in the floating Ion menu. In the side panel, check **Project** and the permanent department shortcuts separately. Open a department directly from Team. Check the source, then compare actual outbound blocks in a fresh chat, with **Task access → Skip memory for this request**, and after selecting **Off**. Answer text alone cannot establish recall.
+
+Re-enable account memory and add another disposable project. Check that it inherits the enabled account policy without inheriting notes. Turn on **Exclude this project**, cycle account memory Off and On and reopen. Check that the exclusion persists and that removing it does not restore an earlier exclusion on restart. The [test matrix](refactoring/testing.md#phase-6-desktop-controls) distinguishes this rehearsal from live provider, spoken VoiceOver and Linux desktop qualification.
+
 ### V3 history paging
 
 The [v3 overview](../crates/ion-storage/src/v3/desktop_read.rs) starts with up to 50 active and 50 archived chat summaries per project. Opening a chat loads its newest 10 turns. Request earlier pages to read older turns. Jobs are scoped to the loaded turns. Activity stays closed until clicked. Its continuation fetches 100 display entries at a time without delaying the final answer. Search returns 50 matches per page, including archived and unloaded chats. Scanning for a rare term can still take time. Opened pages can accumulate in the renderer until the window closes.

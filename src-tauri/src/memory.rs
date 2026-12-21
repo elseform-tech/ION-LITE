@@ -17,8 +17,28 @@ fn digest(value: &Value) -> String {
     format!("{:x}", Sha256::digest(value.to_string()))
 }
 
+pub(crate) fn scope_key(connection: &Value, account: &str) -> String {
+    digest(&json!([connection, account]))
+}
+
 impl Desktop {
+    pub fn memory_busy(&self) -> bool {
+        !self.runs.is_empty() || self.has_unsaved_reply() || self.failure.is_some()
+    }
+
+    pub fn memory_feature(&self) -> Value {
+        #[cfg(debug_assertions)]
+        if self.is_hybrid() {
+            return json!({"v5":true});
+        }
+        json!(true)
+    }
+
     pub fn has_memory(&self) -> bool {
+        #[cfg(debug_assertions)]
+        if self.is_hybrid() {
+            return true;
+        }
         matches!(&self.store, Database::V3(profile) if self.connection["reviewed"] != true
             && profile.db.query_row("SELECT EXISTS(SELECT 1 FROM memory_settings WHERE mode!='off')", [], |r|r.get::<_,bool>(0)).unwrap_or(false))
     }
@@ -31,14 +51,18 @@ impl Desktop {
         }
     }
 
-    fn scope(&self) -> String {
+    pub(crate) fn scope(&self) -> String {
         self.memory_account
             .as_ref()
-            .map(|account| digest(&json!([self.connection, account])))
+            .map(|account| scope_key(&self.connection, account))
             .unwrap_or_default()
     }
 
     pub fn memory_policy(&self, pid: &str) -> Option<Policy> {
+        #[cfg(debug_assertions)]
+        if self.is_hybrid() {
+            return None;
+        }
         let account = self.memory_account.clone()?;
         let (mode, scope) = memory::settings(&self.memory_profile(pid).ok()?.db, pid).ok()?;
         (mode != "off" && scope == self.scope()).then_some(Policy {
@@ -55,6 +79,14 @@ fn rebind_token(pid: &str, stored: &str, proposed: &str, mode: &str) -> Option<S
 }
 
 pub fn manage(state: &Shared, data: &Value) -> Reply {
+    #[cfg(debug_assertions)]
+    if state.lock().unwrap().is_hybrid() {
+        return crate::hybrid::settings::manage(state, data);
+    }
+    department_memory(state, data)
+}
+
+fn department_memory(state: &Shared, data: &Value) -> Reply {
     let pid = text(&data["project"]);
     let enabling = matches!(text(&data["mode"]), "auto" | "saved");
     // Never hold the desktop mutex while starting the adapter.
@@ -72,7 +104,7 @@ pub fn manage(state: &Shared, data: &Value) -> Reply {
     let mut d = state.lock().unwrap();
     d.memory_profile(pid)?;
     if data["read"] != true {
-        if !d.runs.is_empty() || d.has_unsaved_reply() || d.failure.is_some() {
+        if d.memory_busy() {
             return Err(
                 "Finish active work and save pending replies before changing memory.".into(),
             );
@@ -82,7 +114,7 @@ pub fn manage(state: &Shared, data: &Value) -> Reply {
                 return Err("Connection changed. Try again.".into());
             }
             let (_, stored) = memory::settings(&d.memory_profile(pid)?.db, pid)?;
-            let proposed = digest(&json!([config, account]));
+            let proposed = scope_key(&config, &account);
             if let Some(token) = rebind_token(pid, &stored, &proposed, text(&data["mode"]))
                 && data["confirmScope"] != token
             {
@@ -101,6 +133,10 @@ pub fn manage(state: &Shared, data: &Value) -> Reply {
         profile.edit_memory(pid, &edit, now() as i64, &scope)?;
         d.notify();
     }
+    overview(&d, pid, data)
+}
+
+fn overview(d: &Desktop, pid: &str, data: &Value) -> Reply {
     let profile = d.memory_profile(pid)?;
     let mut result = memory::overview(
         &profile.db,
@@ -133,53 +169,7 @@ fn markers(root: &Path) -> Vec<(&'static str, String)> {
             .symlink_metadata()
             .is_ok_and(|m| m.is_file())
     };
-    let mut facts = Vec::new();
-    let locks = [
-        "package-lock.json",
-        "pnpm-lock.yaml",
-        "yarn.lock",
-        "bun.lock",
-        "bun.lockb",
-    ];
-    let found: Vec<_> = locks.iter().filter(|name| file(name)).collect();
-    if let [name] = found.as_slice() {
-        let tool = match **name {
-            "package-lock.json" => "npm",
-            "pnpm-lock.yaml" => "pnpm",
-            "yarn.lock" => "Yarn",
-            _ => "Bun",
-        };
-        facts.push((
-            "project.packages",
-            format!("Project root contains {name} ({tool} lockfile)."),
-        ));
-    }
-    if file("Cargo.toml") {
-        facts.push((
-            "project.build",
-            "Project root contains a Rust Cargo manifest.".into(),
-        ));
-    }
-    if file("pyproject.toml") {
-        facts.push((
-            "project.checks",
-            "Project root contains Python project configuration in pyproject.toml.".into(),
-        ));
-    }
-    let tests = [
-        "vitest.config.ts",
-        "jest.config.js",
-        "playwright.config.ts",
-        "pytest.ini",
-    ];
-    let present: Vec<_> = tests.into_iter().filter(|s| file(s)).collect();
-    if !present.is_empty() {
-        facts.push((
-            "project.tests",
-            format!("Root test configuration includes {}.", present.join(", ")),
-        ));
-    }
-    facts
+    ion_storage::v3::hybrid::learning::markers(file)
 }
 
 pub fn eligible(job: &Value) -> bool {

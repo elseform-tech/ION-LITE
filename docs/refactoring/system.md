@@ -1,5 +1,7 @@
 # System overview
 
+**Phase 6 · Desktop settings and opt-out.** In the explicit [v5 debug Lab](hybrid-memory.md), Settings → Memory chooses a local account policy for current and future projects. Memory defaults to Off. The floating Ion menu opens a separate side panel for the active project and its permanent departments. [SQLite v5](sqlite-v5.md) keeps notes isolated by project and audience. No cloud sync is involved. See the [v4 guide](department-memory.md) for the earlier Lab.
+
 Ion coordinates work in a project folder. Its Rust core decides who can act and records the result in SQLite. An agent runtime supplies the model session and executes native tools.
 
 **Storage decision.** The current alpha uses six tables. The [approved SQLite v3 design](data-model.md) defines 13. See the [database phases](index.md#database-implementation-phases) for the path to activation.

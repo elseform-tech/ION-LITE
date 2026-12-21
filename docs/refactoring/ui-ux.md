@@ -72,6 +72,26 @@ Select **Include everyone** beside a department chip to require each current mem
 
 **Team** shows assignment counts by state on each department for the running or latest turn. Expand the department to see tasks and dependencies. Select a task to open its report. Monitoring leaves Activity collapsed until you choose a report or expand Activity yourself. [Department memory](department-memory.md) covers the separate v4 controls.
 
+### Proposed v5 hybrid memory
+
+In the v5 debug Lab, **Settings → Memory** shows **All projects** and the provider destination. Configure one account-wide mode for current and future projects in this local profile. **Exclude this project** names the active project. Check its folder on hover. The preferences request loads configuration only. There are no notes or audience controls in Settings. The [v4 controls](department-memory.md#2-choosing-what-carries-over) remain separate.
+
+Choose **Memory** in the floating Ion menu to open a dedicated side panel like Team. The panel shows the active project and visible shortcuts for **Project** and each permanent department. Temporary Ions have no shortcut. Team’s department shortcut goes directly to that department. Scroll over the clusters to see more departments while the panel stays docked. Small chevrons show which directions have more rows. With five or more departments, Search departments filters names locally. Enter selects the first match. Escape clears a typed department search before closing the panel. Note search, pinned filtering and paging apply to the selected audience only. Switching projects clears the previous view.
+
+| Mode | Account behavior outside excluded projects |
+| --- | --- |
+| **Off** · default | Keep local notes available for review and Forget. Stop recall and learning immediately, even during work. |
+| **Saved notes only** | Use eligible notes without collecting new ones. |
+| **Automatic** | Use eligible notes and learn from enabled sources without routine approvals. |
+
+Show **Project files** and **Decisions & feedback** as independent switches under **Learn from** in Automatic. These switches control new learning only. Saved notes only continues to use existing notes from either source. Preserve existing modes on upgrade. Existing Automatic projects start with Project files alone. Decisions & feedback always requires explicit opt-in, with no scan of past conversations. With both sources off, use Saved notes only.
+
+**Share project memory** starts off and controls shared notes for Chief and permanent members. Turning it off leaves department-only use intact. A failed Off save shows **Memory paused · Retry**. After an interrupted session, keep memory paused until the user selects a mode.
+
+Keep the rows compact and keyboard accessible. Show the provider destination before enabling recall, any irreversible upgrade before committing it and an account change only when it occurs. **Off** takes effect on selection without a Save step. **Task access → Skip memory for this request** excludes both recall and learning for that submission, including retries. Neither action retracts information already sent.
+
+Label notes by audience and source. Keep private notes in their original scope. **Share to project** previews the exact text and audience before creating a separate copy. Later edits and deletions do not sync between copies. Give automatic changes a quiet **Undo** action. For conflicting pins in one scope, withhold the disputed guidance and offer **Resolve**. **Forget** names the affected scope and removes the note from future use. See [v5 privacy boundaries](privacy.md#proposed-v5-hybrid-memory).
+
 ## Connection, handoff and recovery states
 
 | State | What the user sees | Action and result |

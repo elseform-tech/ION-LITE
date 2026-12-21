@@ -24,6 +24,20 @@ Linux CI runs Rust workspace coverage including the Tauri host. The [coverage ch
 
 The macOS pull request and manual migration jobs in the [desktop workflow](../../.github/workflows/desktop.yml) run `node tools/visual-oracle.mjs --v3 --memory`. This scenario uses synthetic credentials in a disposable profile.
 
+## Proposed hybrid memory qualification
+
+The desktop workspace tests include schema, conversion, interruption, host refusal, learning, promotion, conflict resolution, Undo, Forget and scripted ACP delivery gates for [hybrid memory](hybrid-memory.md). Require account inheritance, legacy opt-outs, exclusion cycles and witness integrity in the offline suite. The desktop workflow runs the keyboard and accessibility tree gate with synthetic profiles. Check configuration-only preferences, side-panel navigation and project isolation. Qualify live providers, spoken VoiceOver and the Linux desktop separately. The existing v4 rehearsal remains the packaged runtime baseline. The broader checks below are planned.
+
+| Trigger | Required evidence before qualification |
+| --- | --- |
+| Pull request | Run the [mode and isolation matrix](testing.md#proposed-hybrid-memory-gates) offline with synthetic profiles, a scripted ACP peer and SQLite assertions. Include mid-run revocation, retries, promotion, negative controls and v4 upgrade. Exercise the visible controls in the desktop rehearsal. |
+| Scheduled, offline | Repeat seeded concurrency and crash cases, rollback refusals, account changes, full-store performance and targeted mutations of consent and scope checks on macOS and Linux. Preserve minimized failures as regression cases. |
+| Explicit opt-in only | With an authorized test account, run paired fresh-chat cases on real Codex and separately on a second real ACP agent before claiming portability. Record model and adapter versions, repetitions, omissions and false recall. Keep credentials and live usage out of scheduled and fork jobs. |
+
+Ratchet against the reviewed base by case ID. Fail on missing required cases, newly failing checks or any unauthorized delivery or write. Add a regression case for each confirmed defect. Review changes to expected outcomes and performance budgets separately from candidate results. Report skipped and unavailable checks as unverified. A green offline run cannot qualify real-model behavior.
+
+Publish only sanitized case IDs, revision, platform, fixture version, expected and observed counts, timing summaries and verdicts. Keep prompts, note text, raw provider traffic, credentials and databases out of artifacts. Link the matching scheduled and opt-in evidence before claiming qualification.
+
 ## Proposed local workflow
 
 For [department memory](department-memory.md) changes, run the [macOS synthetic provider rehearsal](../desktop-development.md#check-department-memory) on a fresh Lab profile and the [storage and isolation checks](testing.md#department-memory-gates). Keep separate v3 fixtures for rollback and recovery. A successful v4 rehearsal does not qualify a standard v2 package or establish live account behavior.

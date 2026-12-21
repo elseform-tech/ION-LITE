@@ -1,5 +1,7 @@
 # Departments and Ions
 
+**Future v5 team context.** [Access by role](hybrid-memory.md#2-who-can-see-what) follows stable project and department IDs. Include everyone and swarm size change who works, never which private memories can be read.
+
 [Refactoring index](index.md) · [Orchestration](orchestration.md) · [Testing](testing.md)
 
 This chapter describes the [SQLite v3 design](data-model.md). See the [tracker](progress.md) for alpha limitations. A **turn** covers one user request, including follow-up assignments and reviews. Chief coordinates the turn and owns the final answer.

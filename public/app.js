@@ -1,7 +1,7 @@
 import { customize } from './customize.js'
 import { dictation } from './dictation.js'
 import { showMemory } from './memory.js'
-import { connect, ready, selectModel, botSettings, effortLabel } from './controls.js'
+import { connect, loadMemory, ready, selectModel, botSettings, effortLabel } from './controls.js'
 import { renderActivity } from './activity.js'
 import { renderRequest } from './requests.js'
 import { mentions, recipientChip } from './mentions.js'
@@ -81,6 +81,16 @@ function retainHistory(next) {
   })
 }
 
+function replaceProjects(list) {
+  // A refresh can remove the open project without going through choose().
+  if (project?.departmentMemory?.v5 && !list.some(p=>p.id===project.id && p.departmentMemory?.v5 && !p.recovery)) {
+    if (dialog.open && $('#prefs-memory')) dialog.close()
+    if (panel?.id==='knowledge') showPanel()
+  }
+  list.forEach(retainHistory)
+  projects = list
+}
+
 let serial = 0
 async function sync(select) {
   const request = ++serial
@@ -99,8 +109,7 @@ async function sync(select) {
       match.request = update.request
     }
   } else {
-    list.forEach(retainHistory)
-    projects = list
+    replaceProjects(list)
   }
   tag = r.headers.get('etag')
   const saveError = r.headers.get('X-Ion-Save-Error') || ''
@@ -252,7 +261,7 @@ function controls() {
   if (restricted || $('#composer').hidden) voice.cancel()
   input.placeholder = restricted ? 'Read-only' : (task ? 'Reply to ' : 'Message ') + chief.name
   input.setAttribute('aria-label','Message ' + chief.name)
-  $('[data-view=customize]').disabled = restricted
+  ionControls(restricted)
   const status = $('#recoveryStatus')
   status.hidden = !restricted && !overLimit
   if (overLimit) replace(status,'Draft kept in full. Split it into messages of up to 32,000 characters before sending.')
@@ -266,9 +275,9 @@ function controls() {
     $('#setup').disabled = true
   }
   replace($('#access'), icon(modes[mode][0]) + modes[mode][1] + icon('chevron-down'))
-  $('#access').title = project && skipMemory.has(key()) ? 'Department memory skipped for this request' : 'Task access'
+  $('#access').title = project && skipMemory.has(key()) ? memoryLabel(project) + ' skipped for this request' : 'Task access'
   $('#access').disabled = restricted || !!active || !!needsHistory()
-  $('[data-action="add"]').disabled = $('[data-action="add-department"]').disabled = restricted || !!running()
+  $('#add-team [data-action="add"]').disabled = $('#add-team [data-action="add-department"]').disabled = restricted || !!running()
   $('#composer [data-action="mention"]').disabled = restricted || (!project.bots.length && !departments().length)
 }
 
@@ -669,28 +678,55 @@ function panelLayout() {
   if (overlay && !panel.contains(document.activeElement)) panel.querySelector('button').focus()
 }
 narrowPanel.addEventListener('change', () => { if (panel) panelLayout() })
-function showPanel(view) {
+function updateExpand(button,expanded) {
+  const title = button.closest('.inspector').querySelector('h2').textContent
+  button.setAttribute('aria-pressed',String(expanded))
+  button.title = (expanded ? 'Restore ' : 'Expand ') + title
+  button.setAttribute('aria-label',button.title)
+}
+
+function openInspector(view,department) {
+  if (view==='customize') return profile.open()
+  updateExpand(panel.querySelector('[data-action^=expand-]'),false)
+  if (view==='people') return renderTeam(running()?.turns.at(-1))
+  mountKnowledge(department)
+}
+
+function mountKnowledge(department='') {
+  const root = document.createElement('section')
+  root.id = 'notes-memory'
+  root.dataset.notes = ''
+  root.setAttribute('aria-label','Project notes')
+  root.busy = !!(running() || project.pendingSave)
+  root.roster = departments()
+  panel.append(root)
+  loadMemory(root,project,post,esc,department)
+}
+
+function clearKnowledge() {
+  const root = $('#notes-memory')
+  root.dispatchEvent(new Event('memoryclose'))
+  root.remove()
+}
+
+function closeInspector(prior) {
+  if (prior.id==='customize') profile.cancel()
+  if (prior.id==='knowledge') clearKnowledge()
+  prior.hidden = true
+  prior.classList.remove('expanded')
+  $('[data-view=' + prior.id + ']').setAttribute('aria-expanded','false')
+}
+
+function showPanel(view,department='') {
   if (view) voice.cancel()
   const prior = panel
   if (!view && !prior) return
   const bottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 4
-  if (prior) {
-    if (prior.id === 'customize') profile.cancel()
-    prior.hidden = true
-    prior.classList.remove('expanded')
-    $('[data-view=' + prior.id + ']').setAttribute('aria-expanded','false')
-  }
+  if (prior) closeInspector(prior)
   panel = view ? $('#' + view) : null
   if (panel) {
     closeDrawer()
-    if (view === 'customize') profile.open()
-    else {
-      const expand = $('[data-action=expand-team]')
-      expand.setAttribute('aria-pressed','false')
-      expand.title = 'Expand Team'
-      expand.setAttribute('aria-label',expand.title)
-      renderTeam(running()?.turns.at(-1))
-    }
+    openInspector(view,department)
     panel.hidden = false
     $('[data-view=' + view + ']').setAttribute('aria-expanded','true')
   }
@@ -701,8 +737,24 @@ function showPanel(view) {
     chief.name = profile.current().name
     updateMascot(running()?.turns.at(-1))
     controls()
-    $('[data-view=' + prior.id + ']').focus({preventScroll:true})
+    $('[data-view=' + prior.id + ']')?.focus({preventScroll:true})
   }
+}
+
+function renderInspectors(turn) {
+  renderTeam(turn)
+  if (panel?.id!=='knowledge') return
+  const root = $('#notes-memory')
+  const groups = departments()
+  if (root.roster !== groups && (groups.length!==root.roster.length || groups.some((d,i)=>d.id!==root.roster[i].id || d.name!==root.roster[i].name))) {
+    clearKnowledge()
+    return mountKnowledge()
+  }
+  root.roster = groups
+  const busy = !!(turn || project.pendingSave)
+  if (busy === root.busy) return
+  root.busy = busy
+  root.dispatchEvent(new Event('memoryrefresh'))
 }
 
 function renderChats() {
@@ -968,7 +1020,7 @@ function render(reset = false, prepend = false) {
   }
   replace($('#project'), icon('folder') + `<span>${esc(project.name)}</span>` + icon('chevron-down'))
   updateMascot(turn)
-  renderTeam(turn)
+  renderInspectors(turn)
   renderChats()
   if (!task) {
     if (messages.taskId) {
@@ -1223,6 +1275,7 @@ function answer(el, item) {
 }
 
 function modal(title, body) {
+  if (title==='Settings' && panel?.id==='knowledge') showPanel()
   voice.cancel()
   dialog.innerHTML = `<header><h2 id="modalTitle">${title}</h2>${button('close','Close','x')}</header>${body}<div class="error" role="alert"></div>`
   if (!dialog.open) dialog.showModal()
@@ -1374,9 +1427,29 @@ function searchChats(query,results) {
   query.oninput()
 }
 
+function memoryLabel(owner) {
+  return owner.departmentMemory?.v5 ? 'Memory' : 'Department memory'
+}
+
+function ionControls(restricted) {
+  $('[data-view=customize]').disabled = restricted
+  const memory = $('#open-memory')
+  const available = !restricted && project.departmentMemory?.v5
+  if (memory && !available) memory.remove()
+  if (!memory && available) {
+    $('[data-view=people]').insertAdjacentHTML('beforebegin',
+      `<button id="open-memory" data-view="knowledge" aria-label="Memory" title="Memory" aria-controls="knowledge" aria-expanded="false">${icon('file-description')}</button>`)
+  }
+}
+
+function openMemory(department) {
+  if (!project.departmentMemory?.v5) return showMemory(project,department,post,modal,esc)
+  showPanel('knowledge',department)
+}
+
 async function action(el) {
   const data = el.dataset
-  if (data.memoryDepartment != null) return showMemory(project,data.memoryDepartment,post,modal,esc)
+  if (data.memoryDepartment != null) return openMemory(data.memoryDepartment)
   if (data.view) return showPanel(panel?.id === data.view ? null : data.view)
   if (data.manage) {
     const chat = project.tasks.find(t => t.id === data.manage)
@@ -1576,11 +1649,9 @@ async function action(el) {
       break
     }
     case 'close-panel': return showPanel()
+    case 'expand-memory':
     case 'expand-team': {
-      const expanded = $('#people').classList.toggle('expanded')
-      el.setAttribute('aria-pressed',String(expanded))
-      el.title = expanded ? 'Restore Team' : 'Expand Team'
-      el.setAttribute('aria-label',el.title)
+      updateExpand(el,el.closest('.inspector').classList.toggle('expanded'))
       panelLayout()
       return
     }
@@ -1604,7 +1675,7 @@ async function action(el) {
       const current = key()
       modal('Task access', Object.entries(modes).map(([value,[i,label]]) =>
       `<button data-option class="option" data-access="${value}" aria-pressed="${mode === value}">${icon(i)}${label}${mode === value ? icon('check') : ''}</button>`).join('') +
-        (project.departmentMemory ? '<label><input id="skip-memory" type="checkbox"> Skip department memory for this request</label>' : ''))
+        (project.departmentMemory ? '<label><input id="skip-memory" type="checkbox"> Skip '+memoryLabel(project).toLowerCase()+' for this request</label>' : ''))
       const skip = $('#skip-memory')
       if (skip) {
         skip.checked = skipMemory.has(current)
@@ -1758,7 +1829,7 @@ async function poll() {
     if ($('#notice').textContent === 'Disconnected from Ion.') notice()
   } catch { notice('Disconnected from Ion.') }
 }
-const settings = connect(post,modal,controls,()=>project,sync,reveal)
+const settings = connect(post,modal,controls,()=>project,sync,reveal,esc)
 window.ionDesktop.subscribe(poll)
 
 const still = matchMedia('(prefers-reduced-motion: reduce)')

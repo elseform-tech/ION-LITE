@@ -29,6 +29,8 @@ mod events;
 pub mod evidence;
 mod history;
 #[cfg(any(debug_assertions, all(unix, feature = "recovery-package")))]
+pub mod hybrid;
+#[cfg(any(debug_assertions, all(unix, feature = "recovery-package")))]
 pub mod memory;
 pub mod pages;
 pub mod promotion;

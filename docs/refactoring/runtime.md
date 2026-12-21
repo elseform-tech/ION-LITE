@@ -1,5 +1,7 @@
 # Connecting runtimes and exposing Ion tools
 
+**Debug Lab v5 memory boundary.** [Scoped delivery](hybrid-memory.md#6-delivery-and-revocation) supplies untrusted reference data through ACP. No general memory MCP tool is exposed. Discard context-bearing bindings on revocation, narrower access or changed identity.
+
 [Plan](index.md) · [Architecture](architecture.md) · [Acceptance tests](testing.md)
 
 **Two directions, one policy owner.** Ion is the ACP client when it asks an agent to work. Ion is the MCP server when the agent asks to dispatch, share a finding or run a registered check. Both paths use the same Rust policy and scheduler. An ordinary reply can complete a chat without any MCP call.

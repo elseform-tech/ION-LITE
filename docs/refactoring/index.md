@@ -10,6 +10,7 @@
 | --- | --- |
 | **Agreed** · Local-first desktop, Tauri 2, Rust, TypeScript, SQLite | Each device owns its profile. The app can show saved history without a runtime or account. Keep project files on disk. |
 | **Agreed** · [SQLite v3, 13 tables](data-model.md) | One Rust writer, scoped sessions, durable submission and tool receipts, ordered events and independent evidence. The default remains v2. The [debug sandbox](../desktop-development.md#run-a-fresh-v3-desktop) exercises a fresh v3 desktop. A [migrated desktop rehearsal](../desktop-development.md#rehearse-a-migrated-v3-desktop) uses a closed synthetic source. See [database phases](#database-implementation-phases). |
+| **Lab memory rehearsal** · [Hybrid memory](hybrid-memory.md) | [SQLite v5](sqlite-v5.md) keeps shared decisions and private practices in separate scopes. Off by default. Configure account-wide use in Settings and review one project or permanent department at a time in Memory. |
 | **Agreed** · Agent Client Protocol (ACP) for every runtime, Codex first | Ion schedules and reviews work. A separately managed agent runs the model and its native tools. Keep provider details behind the adapter. |
 | **Agreed** · Model Context Protocol (MCP) for built-in Ion tools | Expose only the actions allowed for this assignment. Keep user-defined departments, individual Ions and temporary teams first-class. |
 | **Deferred** · External MCP management | No server registry, credentials screen, marketplace, per-server grants or forwarding gateway. A runtime may have its own integrations. Verify isolation before using it for restricted work. |
@@ -23,6 +24,8 @@
 | [System overview](system.md) | Target architecture, domain vocabulary and worked example |
 | [Teams](teams.md) | Include everyone, department monitoring, temporary Ions and model choices |
 | [Department memory](department-memory.md) | V3 Lab project opt-in, account checks, automatic observations and manual notes |
+| [Hybrid memory](hybrid-memory.md) | Phase 1 decisions, opt-out, learning, promotion, conflicts and delivery |
+| [SQLite v5](sqlite-v5.md) | 17-table target, scoped keys, evidence, indexes, revocation and migration |
 | [Turn orchestration](orchestration.md) | Scheduling, dependencies, recovery and evidence |
 | [Assignment authority](authority.md) | Approvals, revocation and filesystem integration |
 | [Local data model](data-model.md) | SQLite entities, constraints, indexes and retry identity |
@@ -54,6 +57,22 @@ Each row describes a demonstrable outcome. Split the work at the indicated check
 | 6 · Prove portability (skipped) | On a machine without Codex, qualify a second real ACP agent against the shared contract. | Publish supported roles, omissions and exact versions before claiming cross-runtime support. This gates the portability claim separately from the Codex launch. |
 
 Before activation a failed phase leaves the previous build in charge. After activation follow the [restore decision](migration.md#choose-the-restore-branch). Prevent concurrent writers and never switch providers, reopen a live workspace in the legacy app or resend a prompt automatically.
+
+## Hybrid memory implementation phases
+
+The [seven hybrid phases](hybrid-memory.md#7-implementation-phases) form a separate workstream. [Phase 1](progress.md#hybrid-memory) freezes the design. Phase 2 implements offline conversion. Phase 3 adds the offline learning writer. Phase 4 adds verified promotion, conflict resolution, Undo and Forget. Phase 5 adds scoped retrieval and scripted ACP delivery. Phase 6 adds one local account setting for current and future projects, persistent project exclusions, Task access and a dedicated Memory side panel. Settings reads no notes. No desktop profile upgrades automatically.
+
+```mermaid
+flowchart LR
+    A["1 · Design"] --> B["2 · SQLite v5"]
+    B --> C["3 · Learning"]
+    C --> D["4 · Promotion and conflicts"]
+    B --> E["5 · Retrieval"]
+    B --> F["6 · Settings and Off"]
+    D --> G["7 · Qualification"]
+    E --> G
+    F --> G
+```
 
 ## Database implementation phases
 
