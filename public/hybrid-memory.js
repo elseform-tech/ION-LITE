@@ -13,7 +13,13 @@ export function memoryPanel(root, project, department, post, esc) {
   let audience = department, state, sequence = 0, timer
   const dialog = root.closest('dialog')
   if (!visible()) return
-  dialog?.addEventListener('close',()=>{ cancelSearch(); root.replaceChildren() },{once:true})
+  dialog?.addEventListener('close',function closed(){
+    // A queued close from the project picker can arrive after Settings reopens.
+    if (visible()) return
+    dialog.removeEventListener('close',closed)
+    cancelSearch()
+    root.replaceChildren()
+  })
   root.addEventListener('memoryclose',()=>{
     cancelSearch()
     ui.resize?.disconnect()

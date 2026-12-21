@@ -179,6 +179,9 @@ async function accessible(role,label,checked,state='checked'){
 }
 async function busy(){
   await open()
+  // The shared dialog may reopen before the previous close event arrives.
+  await evaluate("q('#dialog').dispatchEvent(new Event('close'))")
+  assert.ok(await evaluate("q('#prefs-memory input[name=memory-mode]')?.offsetWidth"))
   await accessible('radio','Automatic',true)
   await accessible('radio','Off',false)
   await accessible('switch','Project files',true)
@@ -197,6 +200,7 @@ async function busy(){
   await wait("memory.mode==='off'&&!q('[data-retry-off]')?.offsetWidth")
   assert.deepEqual(await evaluate('writes.map(w=>w.mode)'),['off','off'])
   await escape()
+  await wait("!q('#prefs-memory').childElementCount")
 }
 async function changedAccount(){
   await evaluate("project.tasks=[];Object.assign(memory,{busy:false,paused:true,accountChanged:true});refresh()")
@@ -407,5 +411,5 @@ try {
 } finally {
   browser.kill()
   await closed
-  rmSync(home,{recursive:true,force:true})
+  rmSync(home,{recursive:true,force:true,maxRetries:3})
 }
