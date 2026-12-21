@@ -294,8 +294,8 @@ pub fn open_checked(
             stage(root, source)?;
         }
     }
-    let mut lock = private_file(&root.join(LOCK), false)?;
-    lock.try_lock().map_err(err)?;
+    let mut owner = crate::generation::lock(root)?;
+    let lock = &mut owner.0;
     let names = check()?;
     let active = names.iter().any(|v| v == ACTIVE);
     if active != has(ACTIVE) {
@@ -432,7 +432,7 @@ pub fn open_checked(
         #[cfg(unix)]
         review: None,
         _generation: Some(generation),
-        _owner: crate::ProfileLock(lock),
+        _owner: owner,
     })
 }
 
