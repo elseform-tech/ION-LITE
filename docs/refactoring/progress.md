@@ -18,13 +18,17 @@
 
 ## Hybrid memory
 
-**Phase 3 · Offline learning implemented.** [Hybrid rules and seven phases](hybrid-memory.md) · [SQLite v5 contract](sqlite-v5.md) · [Settings and opt-out](ui-ux.md#proposed-v5-hybrid-memory) · [Privacy](privacy.md#proposed-v5-hybrid-memory) · [Test gates](testing.md#proposed-hybrid-memory-gates) · [CI evidence](ci.md#proposed-hybrid-memory-qualification).
+**Phase 4 · Offline promotion and conflict resolution implemented.** [Hybrid rules and seven phases](hybrid-memory.md) · [SQLite v5 contract](sqlite-v5.md) · [Settings and opt-out](ui-ux.md#proposed-v5-hybrid-memory) · [Privacy](privacy.md#proposed-v5-hybrid-memory) · [Test gates](testing.md#proposed-hybrid-memory-gates) · [CI evidence](ci.md#proposed-hybrid-memory-qualification).
 
 [Reproduce the storage checks](../desktop-development.md#check-the-offline-v5-migration). Local macOS tests passed for direct v3 and populated v4 conversion, restored snapshot inventory, forced exits on both sides of commit, a full database, rejected tampering, retry and cold reopen. All nine index plans were exercised. The desktop refuses v5 before starting chat. No live profile was converted.
 
 The [Phase 3 checks](testing.md#phase-3-offline-learning) passed locally on macOS, including native dispatch, host-verified evidence, private and shared audiences, failed opt-out, interrupted writer setup, replay, and atomic retry. The normal desktop still refuses v5. No provider was called to qualify learning.
 
-The local workspace run passed 228 tests, including 30 learning cases. Six existing opt-in checks were skipped. In an isolated copy, the baseline passed and the suite detected all eight targeted changes to Skip, audience, account, policy revision, content revision, proof integrity, forgotten values and temporary worker exclusion. This was a local mutation exercise. Hosted Linux and scheduled qualification remain open. Promotion, retrieval, Settings opt-out and cross-platform qualification remain in Phases 4–7. Desktop phase exits remain separate.
+The Phase 3 workspace run passed 228 tests, including 30 learning cases. Six existing opt-in checks were skipped. In an isolated copy, the baseline passed and the suite detected all eight targeted changes to Skip, audience, account, policy revision, content revision, proof integrity, forgotten values and temporary worker exclusion. This was a local mutation exercise. Hosted Linux and scheduled qualification remain open.
+
+The [Phase 4 gates](testing.md#phase-4-promotion-and-conflicts) passed on macOS with disposable profiles. The workspace passed 257 tests, including 58 learning cases. Six opt-in adapter, comparison and benchmark checks were skipped. The suite caught two regressions during development. Saved projects now stay paused after a failed Off write and restart. Expired preferences no longer block a fresh decision. The migration test verifies the extra revision for arming Saved mode and confirms the note survives.
+
+A local mutation run in a disposable copy detected all ten changes across independent inputs, source identity, exact exceptions, authority ties, Saved opt-out, share previews, Undo revision and expiry, suppression and expired preferences. The [offline actions](../../crates/ion-storage/src/v3/hybrid/learning/actions.rs) remain separate from desktop delivery. Phase 5 covers scoped retrieval and ACP handoff. Settings and platform qualification remain in Phases 6 and 7.
 
 ## Database readiness
 

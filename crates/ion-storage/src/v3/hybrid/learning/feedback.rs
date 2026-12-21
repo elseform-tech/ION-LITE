@@ -205,6 +205,28 @@ fn instruction(sentence: &str, targets: &[(String, String)]) -> Option<Candidate
     })
 }
 
+// Preserve a user's exact wording for display. Only registered values are
+// comparable across spelling, audience phrasing and correction prefixes.
+pub(super) fn digest(key: &str, text: &str, local: bool) -> String {
+    let lower = text.trim().to_ascii_lowercase();
+    let command = lower.trim_end_matches('.');
+    let command = correction(command).unwrap_or(command);
+    let command = scope(command, &[]).map_or(command, |(_, body)| body);
+    let command = command
+        .strip_prefix("always ")
+        .or_else(|| command.strip_suffix(" from now on"))
+        .unwrap_or(command);
+    let canonical = decision(command, local)
+        .or_else(|| decision(&format!("use {command}"), local))
+        .filter(|(k, _, _)| {
+            *k == key || (*k == "package.manager" && key == "package.manager.legacy-importer")
+        });
+    let value = canonical
+        .as_ref()
+        .map_or(text, |(_, _, body)| body.as_str());
+    crate::v3::hash(&serde_json::json!([key, value]))[7..].to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

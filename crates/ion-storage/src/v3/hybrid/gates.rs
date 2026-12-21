@@ -294,16 +294,36 @@ fn interrupted_learning_setup_preserves_sealed_upgrade() -> Result<()> {
         interrupt_setup(&lab, point)?;
         let p = open(&lab.0)?;
         assert_eq!(identity(&p.db)?, before);
-        let mut s = Session::open(p)?;
-        s.configure("p1", &"a".repeat(64), false, true, false)?;
-        s.close()?;
-        let p = open(&lab.0)?;
-        assert_eq!(count(&p.db, "SELECT count(*) FROM memory_entries")?, 1);
-        assert_eq!(
-            count(&p.db, "SELECT revision FROM guard.revision_guard")?,
-            before[2].as_i64().unwrap() + 2
-        );
+        verify_saved_reopen(p, &lab, before[2].as_i64().unwrap())?;
     }
+    Ok(())
+}
+
+fn verify_saved_reopen(p: Profile, lab: &Lab, revision: i64) -> Result<()> {
+    use super::learning::Session;
+    // Arming the migrated Saved project, configuring Automatic and closing
+    // each advance both witnesses exactly once.
+    let (key,id):(String,String)=p.db.query_row(
+            "SELECT fact_key,entry_id FROM memory_entries WHERE project_id='p1' AND department_id='d1'", [],
+            |r|r.try_into()).map_err(err)?;
+    let mut s = Session::open(p)?;
+    let armed = s.effective_rule("p1", &"a".repeat(64), Some("d1"), &key, None, 10)?;
+    assert_eq!(armed, Some(id));
+    s.configure("p1", &"a".repeat(64), false, true, false)?;
+    s.close()?;
+    let p = open(&lab.0)?;
+    assert_eq!(count(&p.db, "SELECT count(*) FROM memory_entries")?, 1);
+    assert_eq!(
+        count(
+            &p.db,
+            "SELECT policy_revision FROM memory_settings WHERE project_id='p1' AND mode='auto' AND use_open=0"
+        )?,
+        revision + 2
+    );
+    assert_eq!(
+        count(&p.db, "SELECT revision FROM guard.revision_guard")?,
+        revision + 3
+    );
     Ok(())
 }
 

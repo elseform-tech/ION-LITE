@@ -2,7 +2,7 @@
 
 [Hybrid memory](hybrid-memory.md) · [Base data model](data-model.md) · [Migration plan](migration.md#hybrid-memory-upgrade) · [Release evidence](testing.md#proposed-hybrid-memory-gates)
 
-**Phase 3 · Offline storage and learning.** SQLite v5 has **17 application tables**. Keep the 13 tables from [003.sql](../../crates/ion-storage/migrations/003.sql) unchanged. Replace the three optional [v4 tables](../../crates/ion-storage/migrations/004.sql) with four strict tables. Rebuild `memory_settings` and `forgotten_facts`, replace `department_memory` with `memory_entries`, and add `memory_sources`. The converter and offline learning session use this schema. The desktop continues to refuse v5 until the delivery and revocation gates pass.
+**Phase 4 · Offline memory and user actions.** SQLite v5 has **17 application tables**. Keep the 13 tables from [003.sql](../../crates/ion-storage/migrations/003.sql) unchanged. Replace the three optional [v4 tables](../../crates/ion-storage/migrations/004.sql) with four strict tables. Rebuild `memory_settings` and `forgotten_facts`, replace `department_memory` with `memory_entries`, and add `memory_sources`. The converter and offline learning session use this schema. The desktop continues to refuse v5 until the delivery and revocation gates pass.
 
 ## 1. Ownership and relationships
 
@@ -173,7 +173,9 @@ Use the single writer and the existing profile witness. Validate each proposal a
 
 A verified `learning::Session` attaches a private SQLite revision witness at `memory-v5/learning.sqlite3`. It sits outside the 17 application tables. The migration receipt stays immutable. An interrupted first initialization leaves only disposable staging. Once published, the witness binds the receipt to the current revision and memory inventory. SQLite commits the profile and attached witnesses together. Reopening refuses missing, stale or inconsistent evidence after a write.
 
-The offline writer arms Automatic projects before accepting a request or opt-out. It leaves previously interrupted projects paused. A clean close clears only guards owned by that session with no unresolved policy failure. An explicit policy choice is required to resume paused learning. The writer does not rebind saved notes to another account. Verifying the inventory currently hashes all four memory tables after memory changes. Measure that cost on large profiles before desktop rollout.
+The offline writer arms Saved and Automatic projects before accepting a request or opt-out. It leaves previously interrupted projects paused. A clean close clears only guards owned by that session with no unresolved policy failure. An explicit policy choice is required to resume paused learning. The writer does not rebind saved notes to another account. Verifying the inventory currently hashes all four memory tables after memory changes. Measure that cost on large profiles before desktop rollout.
+
+The [local actions](../../crates/ion-storage/src/v3/hybrid/learning/actions.rs) bind a reviewed note to its session, project, policy, content revision and entry revision. The writer checks those values again before commit. Manual changes and [Undo](../../crates/ion-storage/src/v3/hybrid/learning/undo.rs) each advance the project content revision once. The inverse stays in memory. Forget inserts the scoped digest and removes the entry and source links in one witnessed transaction.
 
 ### Version transition
 

@@ -405,3 +405,162 @@ fn migration_never_silently_trims_an_overfull_department() -> Result<()> {
     );
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn migrated_pin_uses_original_observation_and_forgotten_markers_stay_forgotten() -> Result<()> {
+    let lab = Lab::new()?;
+    let workspace = Lab::new()?;
+    let id = unpin_migrated_marker(&lab, &workspace)?;
+    forget_migrated_test_marker(&lab, &id)?;
+    for marker in ["pytest.ini", "package-lock.json", "pyproject.toml"] {
+        fs::write(workspace.0.join(marker), "").map_err(err)?;
+    }
+    relearn_markers(Profile::open(&lab.0)?)?;
+    let profile = Profile::open(&lab.0)?;
+    check_marker_suppression(&profile.db)
+}
+
+#[cfg(unix)]
+fn unpin_migrated_marker(lab: &Lab, workspace: &Lab) -> Result<String> {
+    let mut profile = populated(lab)?;
+    profile
+        .db
+        .execute(
+            "UPDATE projects SET workspace_path=? WHERE project_id='p'",
+            [workspace.0.to_str()],
+        )
+        .map_err(err)?;
+    let id: String = profile
+        .db
+        .query_row(
+            "SELECT entry_id FROM department_memory
+        WHERE fact_key='project.tests' AND pinned=1 AND updated_at=10",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(err)?;
+    super::upgrade(&mut profile, true)?;
+    let mut session = super::learning::Session::open(profile)?;
+    let note = session.note("p", &id)?;
+    session.pin(&note, &"a".repeat(64), false, 100)?;
+    session.close()?;
+    Ok(id)
+}
+
+#[cfg(unix)]
+fn forget_migrated_test_marker(lab: &Lab, id: &str) -> Result<()> {
+    let profile = Profile::open(&lab.0)?;
+    let db = &profile.db;
+    assert_eq!(
+        count(
+            db,
+            "SELECT observed_at FROM memory_entries JOIN memory_sources USING(entry_id)
+        WHERE fact_key='project.tests' AND pinned=0"
+        )?,
+        2
+    );
+    assert_eq!(
+        count(
+            db,
+            "SELECT expires_at FROM memory_entries WHERE fact_key='project.tests'"
+        )?,
+        2 + 30 * 86_400_000
+    );
+    let mut session = super::learning::Session::open(profile)?;
+    let note = session.note("p", id)?;
+    session.forget(&note)?;
+    session.close()
+}
+
+#[cfg(unix)]
+fn relearn_markers(profile: Profile) -> Result<()> {
+    use crate::v3::{
+        admission::{Admission, Assignment, Intent},
+        turns::Outcome,
+    };
+    let op = format!("{}:markers", profile.epoch()?);
+    let scope = "a".repeat(64);
+    let mut session = super::learning::Session::open(profile)?;
+    let v = json!({"version":1});
+    let intent = Intent {
+        project: "p",
+        task: Some("t"),
+        client_operation_id: &op,
+        prompt: "Inspect the checkout",
+        recipients: &[],
+        pins: &v,
+        access: "approval",
+    };
+    let assignment = Assignment {
+        new_task_id: "unused",
+        title: "Markers",
+        defaults: &v,
+        turn_id: "again",
+        now: 101,
+        recipients: &json!({"version":1,"items":[]}),
+        limits: &v,
+        routing: &v,
+        verification_policy: &v,
+    };
+    assert!(matches!(
+        session.admit(&intent, &assignment, &scope)?,
+        Admission::Created(_)
+    ));
+    session.start("again", 102, false)?;
+    let project = json!({"bots":[{"id":"research","name":"Research","role":"Read","kind":"research","departmentId":"dept"}],
+        "departments":[{"id":"dept","name":"Metrics"}]});
+    let args = json!({"operationId":"markers","assignments":[{"botId":"research","prompt":"Check root files","readOnly":true}]});
+    let jobs = ion_core::scheduler::plan(
+        &project,
+        &json!({"jobs":[]}),
+        &args,
+        &json!([{"id":"test","efforts":["low"]}]),
+    )?;
+    let queued = json!({"id":"again","jobs":jobs});
+    session.update(&json!({"id":"again","jobs":[]}), &queued, Some(&args), 103)?;
+    let mut running = queued.clone();
+    running["jobs"][0]["status"] = json!("working");
+    session.update(&queued, &running, None, 104)?;
+    let mut done = running.clone();
+    done["jobs"][0]["status"] = json!("done");
+    done["jobs"][0]["text"] = json!("Checked files.");
+    session.update(&running, &done, None, 105)?;
+    session.finish("again", 106, Outcome::Done, Some("Complete"), &scope)?;
+    session.close()
+}
+
+#[cfg(unix)]
+fn check_marker_suppression(db: &Connection) -> Result<()> {
+    // A third, new marker proves the same worker actually learned from this directory.
+    assert_eq!(count(db,"SELECT count(*) FROM memory_entries JOIN memory_sources USING(project_id,entry_id)
+        WHERE project_id='p' AND department_id='dept' AND fact_key='project.checks' AND turn_id='again'")?,1);
+    assert_eq!(
+        count(
+            db,
+            "SELECT count(*) FROM memory_entries WHERE fact_key IN ('project.tests','project.packages')"
+        )?,
+        0
+    );
+    for (key, text) in [
+        (
+            "project.tests",
+            "Root test configuration includes pytest.ini.",
+        ),
+        (
+            "project.packages",
+            "Project root contains package-lock.json (npm lockfile).",
+        ),
+    ] {
+        let digest: String = db
+            .query_row(
+                "SELECT digest FROM forgotten_facts WHERE project_id='p' AND department_id='dept'
+            AND fact_key=?",
+                [key],
+                |row| row.get(0),
+            )
+            .map_err(err)?;
+        assert_eq!(digest, marker(key, text)["digest"]);
+    }
+    Ok(())
+}

@@ -1,19 +1,23 @@
 use super::*;
 
-fn change(db: &mut Connection, f: impl FnOnce(&Transaction<'_>) -> Result<()>) -> Result<()> {
+pub(super) fn change<T>(
+    db: &mut Connection,
+    f: impl FnOnce(&Transaction<'_>) -> Result<T>,
+) -> Result<T> {
     let tx = db.transaction_with_behavior(Immediate).map_err(err)?;
     tx.execute("UPDATE profile SET revision=revision+1", [])
         .map_err(err)?;
-    f(&tx)?;
+    let result = f(&tx)?;
     snapshot::checkpoint(&tx)?;
-    tx.commit().map_err(err)
+    tx.commit().map_err(err)?;
+    Ok(result)
 }
 
 // Arm before accepting any policy operation, including Off before a first turn.
 // A pre-existing open flag belongs to a prior unclean session. Leave it paused.
 pub(super) fn arm(db: &mut Connection) -> Result<HashSet<String>> {
     let ready = db
-        .prepare("SELECT project_id FROM memory_settings WHERE mode='auto' AND use_open=0")
+        .prepare("SELECT project_id FROM memory_settings WHERE mode<>'off' AND use_open=0")
         .map_err(err)?
         .query_map([], |r| r.get(0))
         .map_err(err)?
@@ -22,7 +26,7 @@ pub(super) fn arm(db: &mut Connection) -> Result<HashSet<String>> {
     if !ready.is_empty() {
         change(db, |tx| {
             tx.execute(
-                "UPDATE memory_settings SET use_open=1 WHERE mode='auto' AND use_open=0",
+                "UPDATE memory_settings SET use_open=1 WHERE mode<>'off' AND use_open=0",
                 [],
             )
             .map_err(err)?;
@@ -42,11 +46,12 @@ impl Session {
         feedback: bool,
         share: bool,
     ) -> Result<()> {
+        self.undo.remove(project);
         self.blocked.insert(project.into());
         let mode = if files || feedback { "auto" } else { "saved" };
         change(&mut self.profile.db, |tx| {
             let changed=tx.execute("INSERT INTO memory_settings(project_id,scope_key,mode,learn_files,learn_feedback,share_project,policy_revision,use_open)
-                VALUES(?1,?2,?3,?4,?5,?6,(SELECT revision FROM profile),?3='auto')
+                VALUES(?1,?2,?3,?4,?5,?6,(SELECT revision FROM profile),1)
                 ON CONFLICT(project_id) DO UPDATE SET mode=?3,learn_files=?4,learn_feedback=?5,share_project=?6,
                 policy_revision=excluded.policy_revision,use_open=excluded.use_open WHERE scope_key=?2",
                 params![project,scope,mode,files,feedback,share]).map_err(err)?;
@@ -55,16 +60,13 @@ impl Session {
             }
             Ok(())
         })?;
-        if files || feedback {
-            self.armed.insert(project.into());
-        } else {
-            self.armed.remove(project);
-        }
+        self.armed.insert(project.into());
         self.blocked.remove(project);
         Ok(())
     }
 
     pub fn off(&mut self, project: &str) -> Result<()> {
+        self.undo.remove(project);
         self.blocked.insert(project.into());
         change(&mut self.profile.db, |tx| {
             tx.execute("UPDATE memory_settings SET mode='off',learn_files=0,learn_feedback=0,share_project=0,
@@ -189,6 +191,7 @@ pub(super) fn collect(
     scope: &str,
     session: &str,
     blocked: &HashSet<String>,
+    now: i64,
 ) -> Result<Option<Batch>> {
     type Row = (String, String, String, Value, Value);
     let row:Option<Row>=db.query_row("SELECT project_id,task_id,prompt,recipients,verification_policy->'$.memory'
@@ -220,6 +223,9 @@ pub(super) fn collect(
         policy["share"] == 1,
         48 - candidates.len(),
     )?);
+    if feedback && policy["files"] == 1 && policy["share"] == 1 && candidates.len() < 48 {
+        candidates.extend(promotion::propose(db, turn, &candidates, now)?);
+    }
     Ok(Some(Batch {
         project,
         task,

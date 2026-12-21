@@ -20,7 +20,7 @@ pub(super) const SCOPE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 const OTHER: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 pub(super) const DEPT: &[(&str, &str)] = &[("Design", "d")];
 
-fn project(lab: &Lab) -> serde_json::Value {
+pub(super) fn project(lab: &Lab) -> serde_json::Value {
     json!({"id":"p","cwd":lab.0,"name":"Sample",
         "departments":[{"id":"d","name":"Design"},{"id":"q","name":"QA"}],
         "bots":[{"id":"designer","name":"Mira","kind":"design","role":"Design","departmentId":"d"},
@@ -394,7 +394,7 @@ fn terminal_replay_does_not_restore_an_older_decision() -> Result<()> {
 }
 
 #[cfg(unix)]
-mod workers {
+pub(super) mod workers {
     use super::*;
     use crate::{
         err,
@@ -407,9 +407,24 @@ mod workers {
     const PACKAGE: &[u8] = br#"{"name":"untrusted"}"#;
 
     fn dispatch_and_verify(s: &mut Session, lab: &Lab, id: &str) -> Result<()> {
-        begin(s, id, "Check the package.", DEPT, false)?;
+        verify_package(s, lab, id, "designer", PACKAGE)
+    }
+
+    pub(in super::super) fn verify_package(
+        s: &mut Session,
+        lab: &Lab,
+        id: &str,
+        bot: &str,
+        body: &[u8],
+    ) -> Result<()> {
+        let target = if bot == "designer" {
+            DEPT
+        } else {
+            &[("QA", "q")]
+        };
+        begin(s, id, "Check the package.", target, false)?;
         let db = &mut s.profile.db;
-        let args = json!({"operationId":"check","assignments":[{"botId":"designer","prompt":"Check root package","readOnly":true}]});
+        let args = json!({"operationId":"check","assignments":[{"botId":bot,"prompt":"Check root package","readOnly":true}]});
         let jobs = ion_core::scheduler::plan(
             &project(lab),
             &json!({"jobs":[]}),
@@ -437,7 +452,7 @@ mod workers {
             scope: "root",
             verifier_version: "1",
             configuration: b"json-object",
-            inputs: &[("package.json", PACKAGE)],
+            inputs: &[("package.json", body)],
         };
         evidence::observe(db, write(3), check, Observed::Pass, ACP)?;
         Ok(())
@@ -509,7 +524,7 @@ mod workers {
 }
 
 // Seed state for editing actions that the offline learning API does not expose.
-fn edit_fixture(s: &mut Session, sql: &str) -> Result<()> {
+pub(super) fn edit_fixture(s: &mut Session, sql: &str) -> Result<()> {
     let tx = s.profile.db.transaction().map_err(crate::err)?;
     tx.execute_batch(
         "UPDATE profile SET revision=revision+1;

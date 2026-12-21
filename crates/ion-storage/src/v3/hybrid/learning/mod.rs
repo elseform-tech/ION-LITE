@@ -7,17 +7,24 @@ use super::{
     *,
 };
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+mod actions;
+#[cfg(test)]
+mod actions_tests;
+mod conflict;
 mod feedback;
 #[cfg(test)]
 mod guards;
 mod observations;
 mod policy;
+mod promotion;
 mod store;
 #[cfg(test)]
 mod tests;
+mod undo;
 
+pub use actions::{Note, Rule, SharePreview};
 pub use observations::markers;
 
 struct Candidate {
@@ -38,6 +45,7 @@ pub struct Session {
     session: String,
     blocked: HashSet<String>,
     armed: HashSet<String>,
+    undo: HashMap<String, undo::Undo>,
 }
 
 fn write<'a>(db: &Connection, turn: &'a str, now: i64) -> Result<Write<'a>> {
@@ -69,6 +77,7 @@ impl Session {
             session,
             blocked: HashSet::new(),
             armed,
+            undo: HashMap::new(),
         })
     }
 
@@ -136,16 +145,26 @@ impl Session {
         }
         let w = write(db, turn, now)?;
         let batch = if outcome == Outcome::Done {
-            policy::collect(db, turn, scope, &self.session, &self.blocked)?
+            policy::collect(db, turn, scope, &self.session, &self.blocked, now)?
         } else {
             None
         };
         let tx = db.transaction_with_behavior(Immediate).map_err(err)?;
         turns::finish_in(&tx, w, outcome, answer)?;
-        if let Some(batch) = batch {
-            store::apply(&tx, w, batch, scope)?;
+        let change = if let Some(batch) = batch {
+            store::apply(&tx, w, &batch, scope)?.map(|inverse| (batch.project, inverse))
+        } else {
+            None
+        };
+        tx.commit().map_err(err)?;
+        self.undo.retain(|_, u| !u.expired());
+        if let Some((project, inverse)) = change {
+            self.undo.remove(&project);
+            if inverse.available() {
+                self.undo.insert(project, inverse);
+            }
         }
-        tx.commit().map_err(err)
+        Ok(())
     }
 }
 

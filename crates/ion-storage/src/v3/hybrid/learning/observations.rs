@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::Path};
 
-const KEY: &str = "package.json.valid";
-const BODY: &str = "The root package.json passed JSON object validation.";
+pub(super) const KEY: &str = "package.json.valid";
+pub(super) const BODY: &str = "The root package.json passed JSON object validation.";
 const MAX: u64 = 256 * 1024;
 
 #[cfg(unix)]
@@ -134,7 +134,7 @@ pub fn markers(file: impl Fn(&str) -> bool) -> Vec<(&'static str, String)> {
     result
 }
 
-const WORKERS:&str="SELECT j.job_id,m.department_id,p.workspace_path FROM jobs j
+pub(super) const WORKERS:&str="SELECT j.job_id,m.department_id,p.workspace_path,p.project_id FROM jobs j
  JOIN turns t USING(turn_id) JOIN tasks USING(task_id) JOIN projects p USING(project_id)
  JOIN members m ON m.project_id=p.project_id AND m.member_id=j.actor_key
  JOIN operations o ON o.operation_id=j.dispatch_id AND o.turn_id=j.turn_id
@@ -164,21 +164,41 @@ fn check<'a>(job: &'a str, inputs: &'a [(&'a str, &'a [u8])]) -> Check<'a> {
     }
 }
 
-struct Proof {
-    id: String,
-    observed: i64,
+pub(super) struct Proof {
+    pub(super) id: String,
+    pub(super) observed: i64,
     manifest: String,
-    digest: String,
+    pub(super) digest: String,
 }
 
 impl Proof {
-    fn fingerprint(&self) -> String {
+    // A prior input can trigger a new observation, never establish a current pass.
+    pub(super) fn registered(&self) -> bool {
+        let Ok(value) = serde_json::from_str::<Value>(&self.manifest) else {
+            return false;
+        };
+        let Some(file) = value["files"]["package.json"].as_str() else {
+            return false;
+        };
+        let Some(hex) = file.strip_prefix("sha256:v1:") else {
+            return false;
+        };
+        if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return false;
+        }
+        let manifest = package_manifest(file);
+        let identity = json!(["ion-evidence", 1, "root", "team", KEY, manifest]);
+        let canonical = manifest.to_string();
+        self.manifest == canonical && self.digest == digest(identity.to_string().as_bytes())
+    }
+
+    pub(super) fn fingerprint(&self) -> String {
         let bytes = json!([self.manifest, self.digest]).to_string();
         format!("{:x}", Sha256::digest(bytes.as_bytes()))
     }
 }
 
-fn proof(db: &Connection, turn: &str, job: &str) -> Result<Option<Proof>> {
+pub(super) fn proof(db: &Connection, turn: &str, job: &str) -> Result<Option<Proof>> {
     db.query_row(
         "SELECT evidence_id,observed_at,input_manifest,input_digest FROM
         (SELECT evidence_id,observed_at,input_manifest,input_digest,observed FROM evidence
@@ -199,6 +219,13 @@ fn proof(db: &Connection, turn: &str, job: &str) -> Result<Option<Proof>> {
     .map_err(err)
 }
 
+fn digest(data: &[u8]) -> String {
+    format!("sha256:v1:{:x}", Sha256::digest(data))
+}
+fn package_manifest(file: &str) -> Value {
+    json!({"version":1,"files":{"package.json":file},"verifierVersion":"1","configurationDigest":digest(b"json-object")})
+}
+
 fn verified(
     db: &Connection,
     turn: &str,
@@ -212,8 +239,7 @@ fn verified(
     let Some(input) = bytes.get_or_init(|| root.package()) else {
         return Ok(None);
     };
-    let digest = |data: &[u8]| format!("sha256:v1:{:x}", Sha256::digest(data));
-    let expected = json!({"version":1,"files":{"package.json":digest(input)},"verifierVersion":"1","configurationDigest":digest(b"json-object")});
+    let expected = package_manifest(&digest(input));
     let canonical = expected.to_string();
     if saved.manifest != canonical
         || evidence::current(db, turn, check(job, &[("package.json", input)]))? != Observed::Pass
@@ -221,6 +247,18 @@ fn verified(
         return Ok(None);
     }
     Ok(Some(saved))
+}
+
+pub(super) fn revalidate(
+    db: &Connection,
+    turn: &str,
+    job: &str,
+    path: &Path,
+) -> Result<Option<Proof>> {
+    let Some(dir) = Root::open(path) else {
+        return Ok(None);
+    };
+    verified(db, turn, job, &dir, &std::cell::OnceCell::new())
 }
 
 // Release SQLite's read statement before accessing a potentially slow workspace.

@@ -2,7 +2,7 @@
 
 [Handbook](index.md) · [SQLite v5 specification](sqlite-v5.md) · [Current v4 behavior](department-memory.md) · [Acceptance tests](testing.md#proposed-hybrid-memory-gates)
 
-**Phase 3 · Offline learning.** The design separates shared project decisions from private department practices. Planned controls live in **Settings → Memory**. The standard desktop still uses v2 and Lab chat supports v3 with optional v4. The v5 converter runs only on explicit request in a disposable Lab. Ordinary v5 opens remain read-only. An explicit offline session now learns from eligible native turns. Desktop chat delivery and the new controls remain disabled.
+**Phase 4 · Offline promotion and conflict resolution.** The design separates shared project decisions from private department practices. Planned controls live in **Settings → Memory**. The standard desktop still uses v2 and Lab chat supports v3 with optional v4. The v5 converter runs only on explicit request in a disposable Lab. Ordinary v5 opens remain read-only. An explicit offline session learns from eligible native turns and supports local review, sharing, conflict resolution, Undo and Forget. Desktop chat delivery and the new controls remain disabled.
 
 ## 1. What the user controls
 
@@ -129,6 +129,8 @@ flowchart TD
 3. Rust must reconstruct the shared statement using independently shareable evidence. Keep private text, source links and department identity out of the project note. If no such evidence exists, keep the finding local. The Chief receives no private candidate text for this check.
 4. To widen the audience of private text, the user selects **Share to project** and confirms a preview of the exact text. Create an independent manual snapshot. Future edits and Forget affect only the selected copy. Discard a pending share if the source, scope or policy changed before commit.
 
+The first registered promotion checks the root package.json on Unix. Two permanent departments must have successful checks in separate turns with distinct input digests. Both learning sources and project sharing must be enabled. The host checks up to 48 other departments, reads the current file independently outside the writer transaction and rechecks the proof identities at commit. Only the fixed observation that the file contains a JSON object can become shared. The project source records the current task and turn without private job or evidence links.
+
 **Example.** Engineering and QA both used npm in a legacy importer. This cannot establish a project-wide npm requirement. If the project root contains a pnpm lockfile, the shared fact may record that file. A user decision to use pnpm generally and npm only for the importer remains two compatible rules.
 
 ## 5. Conflicts, corrections and forgetting
@@ -148,6 +150,8 @@ Resolve by fact key and applicability before ranking. Compare equivalent values 
 | Stale or missing evidence | Exclude before budgeting. Revalidate or retire the observation. |
 
 Only the current revision is eligible. A source link and revision identify the basis of a learned change. Do not retain obsolete note bodies as a second history. **Undo** uses a short-lived local inverse, checks the exact revision and policy, and cannot undo a later edit or a completed disclosure. **Forget** removes the chosen text, cancels stale proposals and suppresses replay of the matching normalized fact at that scope. Suppress recognized equivalents by canonical key and value. Free-form paraphrases cannot always be recognized. A genuinely different value or explicit user restoration can be accepted. Independent manual copies have separate controls.
+
+The offline writer offers one Undo per project for five minutes after the latest visible automatic change. It restores the previous value and source links together, or removes a new entry. An equivalent proof refresh creates no new Undo. Changing the policy or inventory, confirming a share, forgetting a note or closing the session invalidates the action. A completed Undo survives restart. The unused action does not. Forget remains available while paused or Off.
 
 ## 6. Delivery and revocation
 
@@ -182,9 +186,9 @@ These phases apply only to hybrid memory. They do not renumber the desktop rebui
 | **1 · Design** | Architecture, UX, Privacy, QA and Docs freeze this contract and the [schema](sqlite-v5.md). | Reviewed scope, settings, diagrams, decisions, failure cases and acceptance matrix. Documentation only. |
 | **2 · Storage** | Offline conversion, integrity checks and recovery refusals implemented. | Disposable v3 and populated v4 conversions preserve data and consent. Interrupted upgrades reopen safely. |
 | **3 · Learning** | Implemented scoped automatic learning and evidence validation in the offline Lab. | Source controls, provenance, skip, hostile text and no historic mining tested. |
-| **4 · Promotion and conflicts** | Architecture and Privacy enforce audience, revisions, exceptions and suppression. | No disclosure from repetition. Conflicts, concurrent updates, Undo and Forget survive restart tests. |
+| **4 · Promotion and conflicts** | Implemented verified promotion, exact previews, precedence, Undo and scoped suppression in the offline Lab. | No disclosure from repetition. Conflicts, concurrent updates, Undo and Forget survive restart tests. |
 | **5 · Retrieval** | Runtime and Performance merge scoped results before ACP handoff. | Captured outbound payloads prove isolation, revocation and budgets under load. |
 | **6 · Settings** | UI/UX and Accessibility deliver the compact panel and immediate opt-out. | Keyboard, screen reader, busy-state Off, save failure, account change and narrow-window checks pass. |
 | **7 · Qualification** | QA, Security and DevOps run [offline, scheduled and live gates](ci.md#proposed-hybrid-memory-qualification). | Evidence for both desktop platforms, migration, real fresh chats, negative controls and performance is recorded. |
 
-Phase 4 covers promotion, exceptions and conflict resolution. Retrieval and UX can exercise the offline writer with fixtures. Enable automatic use only when the storage, revocation, conflict and delivery gates pass together. Do not infer completion from a green v4 workflow.
+Phase 5 can use the offline conflict resolver. It must still revalidate evidence and check recipients before delivery. Enable automatic use only when the storage, revocation, conflict and delivery gates pass together. Do not infer completion from a green v4 workflow.
