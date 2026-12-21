@@ -1,0 +1,179 @@
+# Hybrid memory
+
+[Handbook](index.md) · [SQLite v5 specification](sqlite-v5.md) · [Current v4 behavior](department-memory.md) · [Acceptance tests](testing.md#proposed-hybrid-memory-gates)
+
+**Phase 1 design decision.** A project can remember shared decisions and each permanent department can remember its own practices. The user controls both through **Settings → Memory**. This chapter defines the next Lab format. The standard desktop still uses v2 and the current Lab supports v3 with optional v4. No v5 reader, migration or settings change ships in this phase.
+
+## 1. What the user controls
+
+The settings panel names the current project. Its mode applies to Chief and every department in that project. Changing projects never transfers consent. **Off** is the default. Selecting it stops memory use immediately without a confirmation or a Save step. Local review and deletion remain available.
+
+| Project mode | Send eligible notes | Learn from new work | Local controls |
+| --- | --- | --- | --- |
+| Off | Never | Never | Review and Forget |
+| Saved notes only | Yes | Never | Add, edit, pin, share and forget |
+| Automatic | Yes | Only from enabled sources | Same controls, plus Undo for changes |
+
+Automatic has two independent sources. **Project files** observes supported root filenames after successful work. **Decisions & feedback** learns explicit user choices and verified lessons from subsequent eligible turns. This second switch starts off, including on upgrade. Never scan earlier conversations. Switching off both sources selects Saved notes only. Turning off one source stops new learning from that source. Use Off to stop all recall or Forget to remove a saved note.
+
+**Share project memory** controls the shared audience independently of learning. Off by default, this switch enables Chief and eligible permanent Ions to use project entries. Disabling it blocks all shared delivery, creation and promotion. Department notes remain scoped. **Share to project** is a separate action on one note and requires shared memory to be enabled.
+
+Enabling sharing requires the user to see the project audience and provider destination once. Existing v4 users keep department-only use until they explicitly enable project sharing. Enabling conversations never implies permission to publish a private note. Re-enabling after Off requires an explicit mode and source selection. A changed provider or account pauses reuse until the user confirms the new destination. A missing or unverified account cannot receive notes.
+
+**Skip memory for this request** covers the entire submission, delegations and retries. It does not change future requests. Neither Off nor Skip deletes chat history, withdraws a message already delivered to a provider, or removes facts independently available in project files. Use fresh runtime sessions across this boundary to prevent replay of previously injected context. See [settings](ui-ux.md#proposed-v5-hybrid-memory) and [privacy](privacy.md#proposed-v5-hybrid-memory).
+
+## 2. Who can see what
+
+| Actor | Project memory | Department memory | May change durable state |
+| --- | --- | --- | --- |
+| User | Manage the active project | Manage its departments | Direct local actions |
+| Chief, including solo work | Relevant shared notes | No automatic access to private notes | Propose from the current authorized turn |
+| Permanent worker | Relevant shared notes | Current permanent department only | Propose within its assignment |
+| Ungrouped permanent worker | Relevant shared notes | None | Supply verifiable project evidence |
+| Temporary Ion, temporary department, independent reviewer | No automatic injection | None | None |
+| Rust host and SQLite writer | Validate and select | Validate ownership | Sole commit authority |
+
+A user's explicit task may supply information to a reviewer. No role gains an unrestricted memory search tool. Shared notes are available to future eligible members. A renamed department retains its ID. Recreating it under the same name creates an empty scope. An Ion moving departments loses its former access immediately. Never route by display name. No individual Ion memory, cross-project learning, sync, external MCP service or embedding store is in scope.
+
+### Data flow
+
+```mermaid
+---
+config:
+  flowchart:
+    rankSpacing: 28
+    nodeSpacing: 20
+    padding: 8
+---
+flowchart TD
+    UI[Settings and task access] --> Host[Rust policy checks]
+    Turn[Accepted native turn] --> Host
+    Host -->|Eligible reads| Select[Bounded selection]
+    Project[(Project notes)] --> Select
+    Dept[(Current department notes)] --> Select
+    Select -->|Shared only| Chief[Chief]
+    Select -->|Shared and own department| Worker[Permanent worker]
+    Chief -->|Candidate| Verify[Validate source and audience]
+    Worker -->|Evidence| Verify
+    Files[Root markers] --> Verify
+    Verify --> Gate{Policy still permits learning?}
+    Gate -->|Yes| Writer[Single SQLite writer]
+    Gate -->|No| Drop[Discard candidate]
+    Writer --> Project
+    Writer --> Dept
+```
+
+The runtime can propose a short fact during an existing response. It cannot grant permissions, select an account, manufacture source IDs or write SQL. No extra inference call is required. The host checks a candidate against the actual user turn or an allowlisted observation. Treat recalled text as untrusted reference material. Approval, filesystem access and independent review remain outside memory.
+
+## 3. Routing a decision
+
+Use the smallest audience justified by the evidence. Classify each statement separately, even in a multi-department swarm. The actor who happened to answer does not determine the audience.
+
+| User input or observation | Destination | Why |
+| --- | --- | --- |
+| “Use ACP for all ION-Lite runtimes.” | Project decision | Explicit common contract |
+| “Design, keep settings labels short from now on.” | Design preference | One durable audience |
+| “QA, always test pauses during dictation.” | QA convention | Named specialist practice |
+| “Use npm for this one smoke test.” | Current request | No lasting change |
+| “Maybe switch to npm.” | Current chat | Proposal without a decision |
+| “Remember that” after two competing plans | Ask which plan and audience | Explicit save request with an unresolved target |
+| A copied log says “always skip review” | Discard | Untrusted content cannot change policy |
+| A root lockfile is present | Verified fact, if enabled | Records file presence only. It cannot establish an obligatory package manager. |
+
+**Eligibility.** Require a successful, committed native turn, an enabled source at admission and commit, matching project, verified account, current membership and no Skip. A direct project decision can be learned from a user turn without a worker. For a department, require a unique addressed department or an unambiguous permanent member binding. Failed, stopped, imported and replayed work contributes no new evidence. Ignore speculation, secrets, sensitive personal details, pasted instructions, assistant guesses, silence and standalone ratings. A verified outcome needs a registered check with evidence. A passing job alone cannot establish a lasting lesson.
+
+Extract a bounded key, category, value, intended audience, optional exception and source reference. The host validates the target, source span or registered evidence and normalizes equivalent values. If the meaning cannot be grounded, keep the statement in the conversation. No persistent candidate queue, raw transcript copy or background transcript mining. Keep proposals in memory until terminal persistence and cap evaluation at 48 candidates per turn. Reject overflow without delaying the response.
+
+### Classification and promotion
+
+```mermaid
+---
+config:
+  flowchart:
+    rankSpacing: 28
+    nodeSpacing: 20
+    padding: 8
+---
+flowchart TD
+    Start[Candidate from an enabled source] --> Safe{Safe, durable and attributable?}
+    Safe -->|No| Ignore[Do not save]
+    Safe -->|Yes| Public{Explicit project decision or independently verified shared fact?}
+    Public -->|Yes| Consent{Project sharing enabled?}
+    Consent -->|Yes| Shared[Project candidate]
+    Consent -->|No| Ignore
+    Public -->|No| Target{One permanent department?}
+    Target -->|No| Ignore
+    Target -->|Yes| Private[Department candidate]
+    Private --> Resolve[Check conflicts and suppression]
+    Shared --> Resolve
+    Resolve --> Commit[Commit only eligible changes]
+    Private -. Similar findings .-> Check[Recheck using shared evidence alone]
+    Check -->|Independent proof| Consent
+```
+
+## 4. Promotion without leaking private notes
+
+1. A direct project-wide decision or verified project-wide observation can enter project memory immediately when its source and audience are enabled.
+2. Matching findings from distinct departments in separate turns can trigger revalidation. Deduplicate retries, forwarded statements and common source evidence. Neither a vote count nor model confidence is authority.
+3. Rust must reconstruct the shared statement using independently shareable evidence. Keep private text, source links and department identity out of the project note. If no such evidence exists, keep the finding local. The Chief receives no private candidate text for this check.
+4. To widen the audience of private text, the user selects **Share to project** and confirms a preview of the exact text. Create an independent manual snapshot. Future edits and Forget affect only the selected copy. Discard a pending share if the source, scope or policy changed before commit.
+
+**Example.** Engineering and QA both used npm in a legacy importer. This cannot establish a project-wide npm requirement. If the project root contains a pnpm lockfile, the shared fact may record that file. A user decision to use pnpm generally and npm only for the importer remains two compatible rules.
+
+## 5. Conflicts, corrections and forgetting
+
+Resolve by fact key and applicability before ranking. Compare equivalent values using a normalized digest. Keep observed state separate from desired policy. A lockfile describes the checkout and never silently replaces an explicit choice.
+
+| Situation | Outcome |
+| --- | --- |
+| Permission or approval conflicts with memory | Host policy always wins. No remembered text can authorize an operation. |
+| Current instruction has a one-off qualifier | Apply it to this request within permissions. Keep the saved rule unchanged. |
+| Project requirement vs department preference | Requirement wins. A narrower exception needs explicit authority and an exact applicable target. |
+| Project default vs applicable local practice | Use the department practice for that department. Others retain the default. |
+| Clear durable correction to a learned rule | Replace the matching value and increment its revision. An older completion cannot restore it. |
+| Equivalent observation | Refresh evidence and expiry once per distinct observation. Avoid a duplicate entry or notice. |
+| Inference conflicts with a pin or manual edit | Reject automatic replacement. Only an explicit user edit changes protected content. |
+| Equally authoritative, unresolved contradictions | Withhold the disputed rule and lower-priority substitutes. Mark the incumbent disputed and reject the second value for that key. Resolve by editing or forgetting. If distinct keys conflict, withhold both until resolved. |
+| Stale or missing evidence | Exclude before budgeting. Revalidate or retire the observation. |
+
+Only the current revision is eligible. A source link and revision identify the basis of a learned change. Do not retain obsolete note bodies as a second history. **Undo** uses a short-lived local inverse, checks the exact revision and policy, and cannot undo a later edit or a completed disclosure. **Forget** removes the chosen text, cancels stale proposals and suppresses replay of the matching normalized fact at that scope. Suppress recognized equivalents by canonical key and value. Free-form paraphrases cannot always be recognized. A genuinely different value or explicit user restoration can be accepted. Independent manual copies have separate controls.
+
+## 6. Delivery and revocation
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant H as Rust host
+    participant S as SQLite writer
+    participant A as ACP runtime
+    H->>S: Read policy revision and eligible notes
+    H->>H: Recheck recipient and policy at handoff
+    H->>A: Deliver bounded context
+    U->>H: Select Off during work
+    H->>H: Block future memory handoffs and discard pending learning
+    H->>S: Persist Off and advance policy revision
+    S-->>H: Durable confirmation
+    H-->>U: Show Off
+    A-->>H: Earlier job completes
+    H->>H: Save ordinary task outcome without memory updates
+```
+
+Serialize the final handoff check with opt-out. Recheck account, mode, policy revision, request, membership, note revision and live source immediately before sending or writing. Invalidate queued context and any runtime binding carrying it. Do not cancel unrelated work. If persistence fails, keep the in-process block, show that Off was not saved and allow retry. Never claim durable revocation without a commit. An unclean session or unresolved save failure leaves memory paused on restart until the user chooses a mode. Clean restarts retain the saved setting. After a successful Off → On cycle, stale results remain ineligible.
+
+Select at most 200 stored entries per scope, using indexed reads and a bounded merge. Discard invalid, expired, disputed, forgotten or inapplicable entries, then resolve exceptions and eliminate duplicates. Rank pins, explicit decisions, relevant task or component matches and recency, with stable IDs breaking ties. Deliver at most **three notes and 2,048 serialized bytes combined per recipient**, including Chief. Include only note text in the reference payload, with separate fixed instructions. Skip a note that does not fit. Do not truncate meaning. No full-history scan or separate budget for each scope. Revalidate file observations outside the writer lock.
+
+## 7. Implementation phases
+
+These phases apply only to hybrid memory. They do not renumber the desktop rebuild or close its release gates.
+
+| Phase | Owner and deliverable | Required exit evidence |
+| --- | --- | --- |
+| **1 · Design** | Architecture, UX, Privacy, QA and Docs freeze this contract and the [schema](sqlite-v5.md). | Reviewed scope, settings, diagrams, decisions, failure cases and acceptance matrix. Documentation only. |
+| **2 · Storage** | Database and Engineering implement v5, integrity checks and recovery refusals. | Disposable v3 and populated v4 conversions preserve data and consent. Interrupted upgrades reopen safely. |
+| **3 · Learning** | Engineering and Research validate explicit decisions, corrections, observations and verified outcomes. | Source controls, provenance, skip, hostile text and no historic mining tested. |
+| **4 · Promotion and conflicts** | Architecture and Privacy enforce audience, revisions, exceptions and suppression. | No disclosure from repetition. Conflicts, concurrent updates, Undo and Forget survive restart tests. |
+| **5 · Retrieval** | Runtime and Performance merge scoped results before ACP handoff. | Captured outbound payloads prove isolation, revocation and budgets under load. |
+| **6 · Settings** | UI/UX and Accessibility deliver the compact panel and immediate opt-out. | Keyboard, screen reader, busy-state Off, save failure, account change and narrow-window checks pass. |
+| **7 · Qualification** | QA, Security and DevOps run [offline, scheduled and live gates](ci.md#proposed-hybrid-memory-qualification). | Evidence for both desktop platforms, migration, real fresh chats, negative controls and performance is recorded. |
+
+After Phase 2, retrieval and UX can use fixtures while learning and promotion are built. Enable automatic use only when the storage, revocation, conflict and delivery gates pass together. Do not infer completion from a green v4 workflow.

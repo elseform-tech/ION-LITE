@@ -1,5 +1,7 @@
 # Department memory and team coordination
 
+**Current v4 reference.** See [hybrid memory](hybrid-memory.md) for the separate Phase 1 design. The proposed project audience, conversational learning and immediate opt-out are future changes.
+
 [Handbook](index.md) · [Teams](teams.md) · [SQLite model](data-model.md) · [Migration](migration.md) · [Test gates](testing.md#department-memory-gates)
 
 V3 Lab keeps a department's notes across chats in the same project. A Release department in a different project starts empty, even if it has the same name and members. The standard desktop uses v2. The Lab database stays on v3 until someone enables memory.

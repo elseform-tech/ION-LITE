@@ -1,5 +1,7 @@
 # Turn orchestration
 
+**Proposed v5 handoff.** Freeze Skip and consent at admission. [Recheck before delivery and commit](hybrid-memory.md#6-delivery-and-revocation). A queued worker cannot inherit revoked notes, and a stale completion cannot learn after Off.
+
 [Architecture](architecture.md) · [Runtime contract](runtime.md) · [Migration](migration.md)
 
 This chapter describes the [SQLite v3 design](data-model.md). See the [tracker](progress.md) for alpha limitations. The Tauri host forwards validated requests to one Rust scheduler. A project owns a canonical folder, Chief, roster and chats. Each chat contains turns and replaceable runtime session references. A turn represents one user request. Chief can answer directly, make an eligible solo edit or coordinate assignments. Ion core decides which assignments may run.

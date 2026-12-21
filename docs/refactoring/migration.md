@@ -6,6 +6,10 @@ This runbook defines release requirements for the accepted 13-table design. The 
 
 For the currently runnable subset, see [disposable staging checks](../desktop-development.md#check-v3-staging). A ready pending marker alone permits inspection only. The debug host and [V3 Lab package](../desktop-development.md#v3-lab-package) can activate a separate disposable generation. The separate [offline recovery package](../desktop-development.md#offline-recovery-package) can initialize the external deletion journal before the first write, capture a checkpoint, restore it after primary loss and edit chat metadata under independent custody. Its viewer opens the restored generation read-only. Production activation and automatic rollback remain disabled.
 
+## Hybrid memory upgrade
+
+The [v5 cutover contract](sqlite-v5.md#version-transition) is Phase 1 documentation only. Keep the standard desktop, v3 and v4 paths intact. Require explicit format consent, an idle writer, a verified closed backup, a witnessed revision pair and an atomic conversion. Preserve department-only settings. Opening Settings or switching Off must never upgrade a profile. No v3 exporter or recovery reader may open v5 for writing. See the [failure matrix](testing.md#proposed-hybrid-memory-gates).
+
 ## Debug cutover boundary
 
 **Before enabling [department memory](department-memory.md)**, set aside a separate disposable V3 Lab profile. The first project opt-in through **Memory** applies [migration 004](../../crates/ion-storage/migrations/004.sql) to the entire database. Other projects stay off. Turning memory off keeps v4. The v3-only rollback and recovery tools refuse v4, so keep the profiles used for those rehearsals on v3.

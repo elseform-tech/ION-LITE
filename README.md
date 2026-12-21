@@ -12,6 +12,8 @@ Choose a department from the `@` picker to request one representative, or select
 
 **V3 Lab only.** [Department memory](docs/refactoring/department-memory.md) is account-gated and off by default. Opt in through **Memory** for manual notes or automatic observations of local project markers. The first project opt-in upgrades the lab database from v3 to [v4](crates/ion-storage/migrations/004.sql) with 16 tables. Turning memory off leaves v4 in place. The v3-only rollback and recovery tools refuse upgraded databases. The standard desktop stays on v2.
 
+[Hybrid memory and SQLite v5](docs/refactoring/hybrid-memory.md) are in the design phase. The proposed Settings opt-out and shared project memory are documented separately from the current Lab controls.
+
 ## Run locally
 
 Install the [platform prerequisites](docs/desktop-development.md#set-up). Use Node 24, npm and stable Rust. To try the app without a model account, run these commands from the repository root and open the sample folder printed by the script.

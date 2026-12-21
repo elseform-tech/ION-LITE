@@ -10,6 +10,29 @@ Treat this as a proposed acceptance plan for Tauri 2, Rust, TypeScript and SQLit
 
 Run the [offline Lab rehearsal](../desktop-development.md#check-department-memory) with the [storage tests](../../crates/ion-storage/src/v3/memory.rs). Require v3 until explicit opt-in, v4 after reopen, and refusal by v3-only rollback and recovery. Confirm Off shares nothing, Saved notes only learns nothing and Automatic observes only supported markers after successful work using `project.packages`, `project.build`, `project.checks` and `project.tests`. Test account changes, department isolation and forgetting unchanged facts across restart. At 200 notes reject a new entry without losing existing notes. Verify each eligible worker receives at most three valid notes within 2,048 serialized bytes, skipping stale observations. See [department memory](department-memory.md).
 
+### Proposed hybrid memory gates
+
+These are Phase 1 acceptance criteria for [hybrid memory](hybrid-memory.md). The existing v4 rehearsal covers department memory only.
+
+Seed distinct synthetic facts for a project, two departments and a second project with identical department names. In fresh chats, inspect the actual outbound memory supplied to each role through a scripted ACP peer. Compare SQLite state before work, after completion and after two cold opens. Check notes, scope, provenance, pending candidates and suppression records. A model repeating a fact cannot establish how it got there.
+
+| Case | Required delivery and durable outcome |
+| --- | --- |
+| Fresh project, then Off with saved notes | Default to Off. Deliver no memory and learn nothing. Keep existing notes available for local deletion. |
+| Switch Off during a run | Pause after one delivery, with another worker queued and a write pending. Switch Off, release both and retry. Require zero further memory deliveries and no late learning, including after re-enabling. Already delivered context cannot be recalled. |
+| Saved notes only | Deliver eligible saved notes, including prior observations. Change a supported file and give explicit feedback. Neither may create or update a note automatically. Verify manual edits persist. |
+| Automatic | After successful work, change a supported file marker and give feedback in the same fixture. Only the file observation may be learned by default. Failed or cancelled work must leave neither. |
+| Automatic with Decisions & feedback enabled separately | Repeat with an explicit durable correction. Verify its intended scope on the next request. Revoke that option while learning is pending and verify the late correction is discarded while file learning still works. |
+| Skip one request | With learning enabled, require no memory delivery or learning across its retries. A new eligible request must still use memory. |
+
+Also test the separate **Share project memory** switch, failed Off persistence followed by a cold open, interrupted use, same-key conflicts, unpinning migrated observations and an absent key created and deleted while a candidate is pending. Recheck the migration witness against the exact pre- and post-upgrade revisions.
+
+Use paired controls. A Release-only instruction must stay out of QA even after replay. Test an explicit project-wide decision across both departments and verify promotion yields one effective fact per eligible recipient. Reject promotion based solely on copied reports, repeated retries or agreement across departments. Try a temporary exception, ambiguous “remember that”, quoted instructions in a log and a secret in tool output. Check for unwanted storage as well as delivery. Repeat with an unverified or changed account and a different project. Correct and forget a learned rule, then replay stale work and reopen. Require no resurrection or silent overwrite of a user correction.
+
+Exercise fresh v3 and populated v4 fixtures in each mode. Preserve existing scope, pins, deletions and account boundaries without granting new consent or mining old chats. Interrupt migration before and after commit. Require one intact generation on reopen, repeatable migration and refusal by incompatible readers without modifying the source. Compare a restored pre-upgrade copy against its original inventory. Block downgrade after new writes unless lossless recovery is demonstrated.
+
+Compare Off, empty and full stores with the same scripted workload and host. Measure cold open, search, selection, prompt bytes, commit, event-to-paint and cancellation separately from provider wait. Report sample count, median, p95 and peak RSS against agreed platform budgets. For [opt-in real-model checks](ci.md#proposed-hybrid-memory-qualification), use new sessions and synthetic facts absent from files and chat history. Pair relevant and unrelated requests with Off controls. Score correct use, omissions and wrong-scope recall separately from transport and storage assertions.
+
 ### Ordinary desktop checks
 
 Run the [v3 sandbox checks](../desktop-development.md#run-a-fresh-v3-desktop) and the [migrated desktop rehearsal](../desktop-development.md#rehearse-a-migrated-v3-desktop) before live comparisons. Confirm that read-only history leaves revision zero untouched. Drop the acknowledgement after native admission, edit the draft back to identical text and retry. Require one receipt, a single provider delivery per role and the same generation after restart. Confirm that accepted sends commit before launching, a matching retry returns the saved task, a conflicting retry fails and a receipt write failure leaves no new task. Kill a writer with a hot journal and verify rollback on open. Test interrupted work without resubmitting it.

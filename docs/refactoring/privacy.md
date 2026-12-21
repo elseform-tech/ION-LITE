@@ -21,6 +21,27 @@ flowchart TB
 
 The runtime can forward an MCP tool result to a model. Review the content at the point it leaves the core. Apply the same rule to a peer answer, a registration label or a file excerpt.
 
+## Proposed v5 hybrid memory
+
+Phase 1 design only. The [v4 learning and recall rules](department-memory.md#3-learning-and-recall) still apply today. The proposed [Settings → Memory](ui-ux.md#proposed-v5-hybrid-memory) policy belongs to one project and verified account. New projects start **Off**. Preserve v4 modes, with **Project files** as the sole enabled source for existing Automatic projects. Never enable **Decisions & feedback** through migration or infer consent from past use.
+
+```mermaid
+flowchart TD
+    A[Request] --> B{Off or skipped?}
+    B -->|Yes| C[No memory delivery or learning]
+    B -->|No| D{Account and audience verified?}
+    D -->|No| C
+    D -->|Yes| E[Recheck scope before delivering eligible notes]
+    D -->|Yes| F{Automatic and source enabled?}
+    F -->|Yes| G[Validate evidence and recheck scope before commit]
+    F -->|No| H[No learning]
+```
+
+- **Immediate opt-out.** Accept Off even while busy. Invalidate pending memory deliveries and learning writes before acknowledging the change. Check the current policy revision at delivery and commit, including retries. An Off → On cycle cannot revive stale work. A failed save or interrupted session leaves a durable pause on next open. **Share project memory** is a separate opt-in. Turning it off disables use of shared notes without changing the owner of any entry. Skip prevents memory reads and writes for the whole request. Neither control removes local notes, rewrites chat history, retracts prior provider submissions or changes ordinary workspace access.
+- **Sources.** Saved notes only permits recall. Automatic accepts only evidence from enabled sources. For Decisions & feedback, use explicit, attributable user choices after opt-in. Exclude ambiguous targets, quoted instructions, secrets, tool output and model-authored claims. Store the minimum decision and provenance. Do not send a transcript for extraction.
+- **Audience.** Recheck project, account and stable recipient IDs. Pause on an unknown or changed account and require explicit confirmation before rebinding. Moving a member or matching a department name grants no access to the former scope. Repetition alone never promotes a private note. Require explicit **Share to project** for wider access. Create an independent snapshot. Edits and Forget apply only to the selected copy. Independent project-wide evidence may support a separate shared fact without exposing private wording or provenance.
+- **Corrections and deletion.** Preserve manual edits and pins against automatic replacement. Withhold conflicting pins within a scope until resolved. Undo invalidates pending use of the reverted revision. Forget removes the selected note, cancels pending promotion and blocks replay of the same evidence. Retain only scoped suppression metadata for that purpose. Existing chats and provider history remain.
+
 ## Proposed Tauri release
 
 Rust owns the [13-table SQLite v3 profile](data-model.md) and mediates runtime access. Restrict profile files, manifests and backups to the owner. File permissions do not guarantee encryption. Never upload diagnostics automatically. Keep history readable without signing in. Fetch summaries for navigation and load only the selected transcript. Treat titles, paths and summaries as sensitive wherever they appear.

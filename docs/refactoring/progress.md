@@ -16,6 +16,12 @@
 | 5 · Package qualification | [Local macOS rehearsal](#phase-5--local-macos-package-rehearsal) passed on v2, V3 Lab and the separate recovery package. Signed v3 packages remain open. | Pass every required gate below on native targets, rehearse halt and rollback, then run limited opt-in trials. Retain the recovery build and backups for the agreed support window. |
 | 6 · Portability | Skipped for this delivery | No claim of support for another runtime. The [runtime contract](runtime.md) remains available for future work. |
 
+## Hybrid memory
+
+**Phase 1 · Design documented.** [Hybrid rules and seven phases](hybrid-memory.md) · [SQLite v5 contract](sqlite-v5.md) · [Settings and opt-out](ui-ux.md#proposed-v5-hybrid-memory) · [Privacy](privacy.md#proposed-v5-hybrid-memory) · [Test gates](testing.md#proposed-hybrid-memory-gates) · [CI evidence](ci.md#proposed-hybrid-memory-qualification).
+
+Phases 2–7 are planned. The next gate is a disposable v3/v4 migration rehearsal preserving department ownership, consent, pins, suppression and recovery evidence. The 17-table format, conversation learning, promotion and immediate opt-out are design targets. No implementation or v5 test result is claimed. Desktop phase exits remain separate.
+
 ## Database readiness
 
 **Live department check · macOS debug build, December 21, 2026.** The [five-chat rehearsal](department-memory.md#opt-in-live-verification) used GPT-6.3-Astra in a disposable Northstar profile. After Engineering completed a task, Release had two automatic observations. In a new chat, Engineering and Research each reported all three filenames. Their jobs overlapped for 4.739 seconds, with two task previews and two accessible reports. Neither assignment named the files. Studio, Skip and the request after Forget each returned no filenames. Only the two recall workers received department context. All eleven runtime traces showed fresh sessions. SQLite passed integrity and foreign-key checks. This covers recognized project files on one account. Account changes were simulated separately.
