@@ -136,7 +136,39 @@ dialog:has(#preferences) > header { margin:0; padding:13px 15px 13px 18px; borde
 .memory-home .ion-bot { width:68px; height:68px }
 .memory-home span { border-radius:16px; padding:3px 12px; margin-top:-4px; font-size:14px; background:var(--paper) }
 .memory-home[aria-pressed=true] span { box-shadow:0 0 0 1px var(--ion-ring),0 4px 14px #0001 }
-.memory-departments { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(74px,100%),1fr)); position:relative; max-height:152px; overflow:auto; gap:4px; padding:4px }
+.department-finder {
+  position:relative; display:flex; align-items:center; gap:10px; margin:4px 6px 6px;
+  color:var(--secondary);
+}
+.department-finder .icon { position:absolute; left:10px; width:16px; height:16px; pointer-events:none }
+#notes-memory .department-finder input {
+  flex:1; padding:7px 9px 7px 32px; font-size:13px; color:var(--ink);
+  background:color-mix(in srgb,var(--paper) 80%,transparent); border-color:var(--field-line);
+}
+#notes-memory input[type=search]::placeholder { color:var(--secondary); opacity:1 }
+.department-finder small { flex:none; min-width:6ch; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums }
+/* Keep the note list and search field still while department matches change. */
+.department-window { position:relative; --grid-height:152px }
+.department-finder + .department-window {
+  display:grid; align-items:center; min-height:calc(var(--grid-height) + 18px); padding-block:9px;
+}
+.department-window:is([data-above],[data-below]) { padding-block:9px }
+@media (min-width:700px) {
+  #knowledge.expanded .department-finder + .department-window:not(:has(button:nth-child(9))) { --grid-height:78px }
+}
+#notes-memory .department-empty { margin:0; padding:12px 0 }
+
+.department-window[data-above]::before,.department-window[data-below]::after {
+  content:""; position:absolute; pointer-events:none; inset-inline:6px; height:9px;
+  background:
+    linear-gradient(135deg,transparent 39%,var(--secondary) 42% 60%,transparent 63%) calc(50% - 2px) center / 5px 5px,
+    linear-gradient(45deg,transparent 39%,var(--secondary) 42% 60%,transparent 63%) calc(50% + 2px) center / 5px 5px,
+    linear-gradient(to right,transparent,var(--field-line) calc(50% - 14px),transparent calc(50% - 13px) calc(50% + 13px),var(--field-line) calc(50% + 14px),transparent) center / 100% 1px;
+  background-repeat:no-repeat;
+}
+.department-window[data-above]::before { top:0 }
+.department-window[data-below]::after { bottom:0; transform:rotate(180deg) }
+.memory-departments { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(74px,100%),1fr)); position:relative; max-height:152px; overflow:auto; gap:4px; padding:4px; scroll-padding-block:4px }
 .memory-departments button { font-size:12px; height:70px; padding:4px; gap:2px }
 .memory-departments .cluster { margin:0 }
 .memory-departments button[aria-pressed=true] { background:var(--ion-selection); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ion-ring) 55%,transparent) }
@@ -168,6 +200,7 @@ dialog:has(#preferences) > header { margin:0; padding:13px 15px 13px 18px; borde
 @media (max-height:540px) {
   .memory-home .ion-bot { width:42px; height:42px }
   .memory-map { padding-block:3px; margin-bottom:8px }
+  .department-window { --grid-height:80px }
   .memory-departments { max-height:80px }
 }
 .memory-transfer { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:5px; background:radial-gradient(ellipse at 50% 100%,var(--ion-selection),transparent 80%); padding:12px 0 }

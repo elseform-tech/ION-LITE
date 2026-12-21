@@ -14,7 +14,10 @@ export function memoryPanel(root, project, department, post, esc) {
   const dialog = root.closest('dialog')
   if (!visible()) return
   dialog?.addEventListener('close',()=>{ cancelSearch(); root.replaceChildren() },{once:true})
-  root.addEventListener('memoryclose',cancelSearch,{once:true})
+  root.addEventListener('memoryclose',()=>{
+    cancelSearch()
+    ui.resize?.disconnect()
+  },{once:true})
   root.addEventListener('memoryrefresh',()=>{
     if (visible() && !root.inert && q('[data-results]')) read(0,false,true)
   })
@@ -75,7 +78,7 @@ export function memoryPanel(root, project, department, post, esc) {
       audience = value
       read().then(()=>q('[data-audience][aria-pressed=true]')?.focus({preventScroll:true}))
     })
-    const search = q('[type=search]')
+    const search = q('.memory-filter input')
     search.oninput = () => {
       clearTimeout(timer)
       sequence++
@@ -300,7 +303,7 @@ function confirmShare(ui,{id,revision},result) {
 }
 
 function filters(q) {
-  return {search:q('[type=search]').value,pinned:q('[data-pinned]').getAttribute('aria-pressed')==='true'}
+  return {search:q('.memory-filter input').value,pinned:q('[data-pinned]').getAttribute('aria-pressed')==='true'}
 }
 
 function enabled(state) {
@@ -347,8 +350,65 @@ function audienceMap({groups,project,esc},audience) {
     <button class="memory-home" data-audience="" aria-label="Project" aria-pressed="${!audience}" title="Project notes">
       ${avatar('chief','done')}<span id="memory-project" title="${esc(project.cwd || project.name)}">${esc(project.name)}</span>
     </button>
-    ${shortcuts.length?`<div class="memory-departments">${shortcuts.join('')}</div>`:'<button data-manage-team>Set up departments</button>'}
+    ${departmentList(shortcuts)}
   </div>`
+}
+
+function departmentList(shortcuts) {
+  if (!shortcuts.length) return '<button data-manage-team>Set up departments</button>'
+  const finder = shortcuts.length>4 ? `<div class="department-finder">
+    ${icons.search}<input type="search" aria-label="Search departments" placeholder="Search departments" autocomplete="off" spellcheck="false">
+    <small aria-live="polite">${shortcuts.length} / ${shortcuts.length}</small>
+  </div>` : ''
+  return `${finder}<div class="department-window">
+    <div class="memory-departments">${shortcuts.join('')}</div>
+    <p class="department-empty" hidden>No departments found</p>
+  </div>`
+}
+
+function bindDepartments(ui,list,current) {
+  ui.resize?.disconnect()
+  const viewport = list.parentElement
+  const edges = () => {
+    const {scrollTop,scrollHeight,clientHeight} = list
+    viewport.toggleAttribute('data-above',scrollTop>1)
+    viewport.toggleAttribute('data-below',scrollHeight-clientHeight-scrollTop>1)
+  }
+  if (current) list.scrollTop = current.offsetTop - 8
+  list.addEventListener('scroll',edges,{passive:true})
+  ui.resize = new ResizeObserver(edges)
+  ui.resize.observe(list)
+  edges()
+  const input = ui.q('.department-finder input')
+  if (!input) return
+  const buttons = Array.from(list.children)
+  const names = ui.groups.map(d=>d.name.toLowerCase())
+  input.oninput = () => {
+    const query = input.value.trim().toLowerCase()
+    let count = 0
+    buttons.forEach((button,i)=>{
+      const match = names[i].includes(query)
+      if (match) count++
+      if (button.hidden===match) button.hidden = !match
+    })
+    ui.q('.department-finder small').textContent = count+' / '+buttons.length
+    ui.q('.department-empty').hidden = count!==0
+    list.hidden = !count
+    list.scrollTop = !query && current ? current.offsetTop - 8 : 0
+    edges()
+  }
+  input.onkeydown = event => {
+    if (event.isComposing) return
+    if (event.key==='Escape' && input.value) {
+      event.preventDefault()
+      input.value = ''
+      input.oninput()
+    }
+    if (event.key==='Enter' && input.value.trim()) {
+      event.preventDefault()
+      list.querySelector('button:not([hidden])')?.click()
+    }
+  }
 }
 
 function bindMap(ui,audience,select) {
@@ -361,7 +421,7 @@ function bindMap(ui,audience,select) {
   }
   const current = map.querySelector('[aria-pressed=true]')
   const list = ui.q('.memory-departments')
-  if (audience && list && current) list.scrollTop = current.offsetTop - 8
+  if (list) bindDepartments(ui,list,audience ? current : null)
 }
 
 function notes(ui,state,audience) {
@@ -384,7 +444,7 @@ function notes(ui,state,audience) {
     </div>
     <div data-results></div>`
   if (ui.filters) {
-    q('[type=search]').value = ui.filters.search
+    q('.memory-filter input').value = ui.filters.search
     q('[data-pinned]').setAttribute('aria-pressed',ui.filters.pinned)
   }
   if (canWrite) q('[data-new-note]').onclick = () => editor(ui)
@@ -426,7 +486,7 @@ function results(ui,state,audience) {
   q('[data-results]').append(paging)
   const navigate = page => {
     ui.root.scrollTop = 0
-    q('[type=search]').focus()
+    q('.memory-filter input').focus()
     read(page,true)
   }
   q('[data-prev]').onclick = () => navigate(Math.max(0,offset-20))

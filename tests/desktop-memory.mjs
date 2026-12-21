@@ -100,7 +100,7 @@ window.ionDesktop={
     }
     if(action==='memory'){
       if(![project.id,other.id].includes(data.project))throw Error('Unexpected project')
-      requests.push([!!q('#dialog[open] #preferences'),data.preferences])
+      requests.push([!!q('#dialog[open] #preferences'),data.preferences,data.search,data.viewDepartment])
       if(data.read)return dashboard(data.project,data.viewDepartment)
       writes.push(data)
       if(typeof data.exclude==='boolean'){
@@ -269,6 +269,7 @@ async function notes(name,department=false){
   assert.equal(await evaluate("q('#notes-memory #memory-project').textContent"),name)
   assert.equal(await evaluate("q('#notes-memory #memory-project').title"),name==='Orchard'?'/orchard':'/offline')
   await checkAudience(name,department?'d':'')
+  assert.equal(await evaluate("!!q('#notes-memory :is(.department-finder,[data-above],[data-below])')"),false)
   if(!department){
     for(const id of ['d','']){
       await tabTo(shortcut(id))
@@ -313,6 +314,63 @@ async function switchProjects(){
   await escape()
 }
 
+const finder='.department-finder input[type=search]'
+async function cues(above,below){
+  await wait(`q('.department-window')?.hasAttribute('data-above')===${above}&&
+    q('.department-window')?.hasAttribute('data-below')===${below}`)
+}
+async function resize(height){
+  await call('Emulation.setDeviceMetricsOverride',{width:660,height,deviceScaleFactor:1,mobile:false})
+  await wait('innerHeight==='+height)
+}
+async function scrollCues(){
+  await cues(false,true)
+  await evaluate("const grid=q('.memory-departments');grid.scrollTop=grid.scrollHeight/2")
+  await cues(true,true)
+  await resize(780)
+  await evaluate('grid.scrollTop=grid.scrollHeight')
+  await cues(true,false)
+  await resize(480)
+  await wait('grid.scrollHeight-grid.clientHeight>grid.scrollTop+1')
+  await cues(true,true)
+  await evaluate('grid.scrollTop=0')
+  await cues(false,true)
+}
+async function largeRoster(){
+  await evaluate(`project.departments.unshift(...Array.from({length:44},(_,i)=>({id:'group'+i,name:'Group '+i})));refresh()`)
+  await tabTo('#open-memory')
+  await space()
+  await wait("q('.department-finder input')?.offsetWidth")
+  await accessible('searchbox','Search departments')
+  await accessible('searchbox','Search notes')
+  await scrollCues()
+  await evaluate("q('.memory-filter input').focus()")
+  await call('Input.insertText',{text:'Northstar'})
+  await wait("requests.at(-1)[2]==='Northstar'&&!q('[data-results]').inert")
+  const count=await evaluate('requests.length')
+  await evaluate("q('.department-finder input').focus()")
+  await call('Input.insertText',{text:'Absent'})
+  await wait("q('.department-empty')?.offsetWidth")
+  await cues(false,false)
+  await key('Escape',27)
+  await wait("!q('#knowledge').hidden&&q('.department-finder input').value===''")
+  await cues(false,true)
+  await call('Input.insertText',{text:'dEsIgN'})
+  await wait("q('.memory-departments [data-audience=d]')?.offsetWidth")
+  await cues(false,false)
+  assert.equal(await evaluate("document.querySelectorAll('.memory-departments [data-audience]:not([hidden])').length"),1)
+  assert.equal(await evaluate("q('.memory-filter input').value"),'Northstar')
+  assert.equal(await evaluate('requests.length'),count)
+  await tabTo(shortcut('d'))
+  await space()
+  await checkAudience('Northstar','d')
+  assert.equal(await evaluate(`q('${finder}').value`),'')
+  assert.equal(await evaluate("document.querySelectorAll('.memory-departments [data-audience]:not([hidden])').length"),45)
+  assert.deepEqual(await evaluate('requests.slice('+count+').map(r=>r[3])'),['d'])
+  await key('Escape',27)
+  await wait("q('#knowledge').hidden")
+}
+
 async function skip(){
   await evaluate("q('#access').click()")
   await tabTo('#skip-memory')
@@ -341,6 +399,7 @@ try {
   await sources()
   await switchProjects()
   await team()
+  await largeRoster()
   await skip()
   assert.equal(await evaluate('requests.every(([settings,flag])=>settings?flag===true:flag===undefined)'),true,
     'Only configuration requests must include preferences:true')
