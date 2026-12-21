@@ -90,10 +90,15 @@ flowchart TD
 
 The **Code health and static analysis** job runs on every Desktop workflow. Strict TypeScript, unused declarations, ESLint warnings and violations of the core dependency boundary fail the job. The boundary check includes transitive dependencies across targets and features. Both native jobs also enforce rustfmt and Clippy. The Electron smoke test applies a [timing adjustment](../../tests/electron-scroll.patch) to the extracted test script so disclosure scrolling finishes before the test sets the reading position. The original application and two-pixel tolerance remain unchanged.
 
-The job summary shows physical LOC by area, additions and removals against the previous push or PR base, and the ten highest cyclomatic scores overall and in changed files. Each row includes the function span and cognitive complexity. These are review signals without a size threshold. Complexity covers Rust, JS, MJS, TypeScript and Python. LOC also includes CommonJS, CSS, HTML, Objective-C and SQL. Inline tests count toward their containing file. To reproduce locally from a clean checkout, run these commands after installing the locked project dependencies.
+The job summary shows physical LOC by area, additions and removals against the previous push or PR base, and the ten highest cyclomatic scores overall and in changed files. Each row includes the function span and cognitive complexity. Complexity covers Rust, JavaScript (including CommonJS and ESM), TypeScript and Python. LOC also includes CSS, HTML, Objective-C and SQL. Inline tests count toward their containing file.
+
+On pushes and pull requests with a comparison base, [function limits](../../tools/complexity.mjs) are **15 cyclomatic complexity, 20 cognitive complexity and 100 lines**. A score equal to its limit passes. Each metric is independent. A function with cyclomatic complexity 25 may stay at 25 or improve. Once it reaches 18 on the base branch, the next change cannot raise it above 18. Functions match by file and enclosing names, so renames and moves can count as new. Same-name siblings match unchanged scores first, then source order. The analyzer subtracts nested complexity and counts the entire source span for length. File and project LOC are informational. Runs without a base report a snapshot.
+
+To reproduce locally from a clean checkout, run these commands after installing the locked project dependencies.
 
 ```sh
 cargo install rust-code-analysis-cli --version 0.0.25 --locked --debug
+node tests/complexity.mjs
 BASE_SHA=$(git rev-parse HEAD^) npm run health
 ```
 

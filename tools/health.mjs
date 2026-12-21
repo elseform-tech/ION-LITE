@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
+import { limits, regressions } from './complexity.mjs'
 
 const run = (cmd,...args) => execFileSync(cmd,args,{encoding:'utf8',maxBuffer:16*1024*1024})
 const tree = run('cargo','tree','--locked','-p','ion-core','--all-features','--target','all','--prefix','none')
@@ -56,30 +57,55 @@ for (const [name,group] of [...areas,['Total',total]]) {
 }
 
 // The analyzer aggregates nested functions. Subtract child scopes to avoid double counting.
-const functions = []
-function collect(path,space) {
+function collect(result,path,space,scope=[]) {
+  const names = space.kind==='unit' ? scope : [...scope,space.name]
   if (space.kind==='function') {
     const score = metric => space.metrics[metric].sum - space.spaces.reduce((sum,c)=>sum+c.metrics[metric].sum,0)
-    functions.push({path,name:space.name||'anonymous',line:space.start_line,
-      size:space.end_line-space.start_line+1,cc:score('cyclomatic'),cognitive:score('cognitive')})
+    result.push({path,key:JSON.stringify([path,...names]),name:space.name||'anonymous',line:space.start_line,
+      lines:space.end_line-space.start_line+1,cyclomatic:score('cyclomatic'),cognitive:score('cognitive')})
   }
-  for (const child of space.spaces) collect(path,child)
+  for (const child of space.spaces) collect(result,path,child,names)
 }
-const paths = files.filter(path=>/\.(?:rs|m?js|ts|py)$/.test(path))
-const out = mkdtempSync(join(tmpdir(),'ion-metrics-'))
-try {
-  run('rust-code-analysis-cli','-m','-O','json','-o',out,...paths.flatMap(path=>['-p',path]))
-  for (const path of paths) collect(path,JSON.parse(readFileSync(join(out,path+'.json'),'utf8')))
-} finally {
-  rmSync(out,{recursive:true,force:true})
+
+function measure(paths,revision) {
+  if (!paths.length) return []
+  const dir = mkdtempSync(join(tmpdir(),'ion-metrics-'))
+  try {
+    // Analyze both revisions with the same parser. CommonJS needs a .js extension.
+    const inputs = paths.map((path,i)=>{
+      const name = i+extname(path).replace('.cjs','.js')
+      writeFileSync(join(dir,name),revision ? run('git','show',revision+':'+path) : readFileSync(path))
+      return name
+    })
+    execFileSync('rust-code-analysis-cli',['-m','-O','json','-o','.',...inputs.flatMap(name=>['-p',name])],{cwd:dir})
+    const result = []
+    inputs.forEach((name,i)=>collect(result,paths[i],JSON.parse(readFileSync(join(dir,name+'.json'),'utf8'))))
+    return result
+  } finally {
+    rmSync(dir,{recursive:true,force:true})
+  }
+}
+
+const paths = files.filter(path=>/\.(?:rs|[cm]?js|ts|py)$/.test(path))
+const functions = measure(paths)
+const touched = functions.filter(f=>changed.has(f.path))
+if (compare) {
+  const tracked = new Set(run('git','ls-tree','-rz','--name-only',base).split('\0'))
+  const previous = measure(paths.filter(path=>changed.has(path) && tracked.has(path)),base)
+  const failures = regressions(touched,previous)
+  report.push('',`Function limits — cyclomatic ${limits.cyclomatic}, cognitive ${limits.cognitive}, lines ${limits.lines}. New or worsening violations: ${failures.length}.`)
+  for (const {f,metric,ceiling} of failures) {
+    report.push(`- ${safe(f.path)}:${f.line} · ${safe(f.name)} · ${metric} ${f[metric]} exceeds ${ceiling}`)
+  }
+  if (failures.length) process.exitCode = 1
 }
 assert(functions.length,'Expected function metrics')
-functions.sort((a,b)=>b.cc-a.cc || b.cognitive-a.cognitive)
-report.push('',`${functions.length} functions in ${paths.length} Rust, JS/ESM, TypeScript and Python files. Mean cyclomatic complexity ${(functions.reduce((n,f)=>n+f.cc,0)/functions.length).toFixed(2)}.`)
+functions.sort((a,b)=>b.cyclomatic-a.cyclomatic || b.cognitive-a.cognitive)
+report.push('',`${functions.length} functions in ${paths.length} Rust, JS/ESM, TypeScript and Python files. Mean cyclomatic complexity ${(functions.reduce((n,f)=>n+f.cyclomatic,0)/functions.length).toFixed(2)}.`)
 function table(title,rows) {
   if (!rows.length) return
   report.push('','### '+title,'','| Function | Location | Lines | Cyclomatic | Cognitive |','|---|---|---:|---:|---:|')
-  for (const f of rows.slice(0,10)) report.push(`| ${safe(f.name)} | ${safe(f.path)}:${f.line} | ${f.size} | ${f.cc} | ${f.cognitive} |`)
+  for (const f of rows.slice(0,10)) report.push(`| ${safe(f.name)} | ${safe(f.path)}:${f.line} | ${f.lines} | ${f.cyclomatic} | ${f.cognitive} |`)
 }
 table('Highest complexity in changed files',functions.filter(f=>changed.has(f.path)))
 table('Highest complexity overall',functions)

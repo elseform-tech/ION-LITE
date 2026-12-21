@@ -40,6 +40,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          node tests/complexity.mjs
           cargo install rust-code-analysis-cli --version 0.0.25 --locked --debug
           npm run health
 
