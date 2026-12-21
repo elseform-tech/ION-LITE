@@ -2,7 +2,7 @@
 
 [Hybrid memory](hybrid-memory.md) · [Base data model](data-model.md) · [Migration plan](migration.md#hybrid-memory-upgrade) · [Release evidence](testing.md#proposed-hybrid-memory-gates)
 
-**Phase 1 design freeze.** SQLite v5 has **17 application tables**. Keep the 13 tables from [003.sql](../../crates/ion-storage/migrations/003.sql) unchanged. Replace the three optional [v4 tables](../../crates/ion-storage/migrations/004.sql) with four strict tables. Rebuild `memory_settings` and `forgotten_facts`, replace `department_memory` with `memory_entries`, and add `memory_sources`. No v5 SQL or runtime is included here.
+**Phase 2 · Storage rehearsal.** SQLite v5 has **17 application tables**. Keep the 13 tables from [003.sql](../../crates/ion-storage/migrations/003.sql) unchanged. Replace the three optional [v4 tables](../../crates/ion-storage/migrations/004.sql) with four strict tables. Rebuild `memory_settings` and `forgotten_facts`, replace `department_memory` with `memory_entries`, and add `memory_sources`. The offline converter implements this schema. The later runtime phases own learning, delivery and revocation.
 
 ## 1. Ownership and relationships
 
@@ -170,6 +170,14 @@ Freeze the per-request Skip decision with the existing versioned submission inte
 Use the single writer and the existing profile witness. Validate each proposal against the entry revision observed for its key, including expected absence. Reject an intervening creation, edit, deletion or later suppression. A stale completion cannot win by finishing last. Serialize policy changes with the runtime handoff. On revocation fence pending use immediately and persist the new policy in a short writer transaction. Keep file and model work outside the lock. A rejected candidate cannot change the user-visible outcome. A storage failure follows the normal save and retry path without resending prompts.
 
 ### Version transition
+
+See [005.sql](../../crates/ion-storage/migrations/005.sql), the [migration writer](../../crates/ion-storage/src/v3/hybrid/mod.rs) and [offline checks](../desktop-development.md#check-the-offline-v5-migration).
+
+The Rust entry point is `ion_storage::v3::hybrid::upgrade(&mut profile, true)`. Only use a disposable profile. The flag authorizes the format change alone. A direct v3 conversion creates no settings rows. On v4, prior file learning survives only for Automatic projects. Unsupported automatic facts abort conversion. Manual overrides retain their original keys.
+
+The writer reserves the database, checks space for three database copies plus 1 MiB, and verifies a closed copy in `memory-v5/before.sqlite3` beside the active database. The private directory also holds a pending receipt with the source identity, revisions, backup digest and converted inventory digest. SQLite commits the schema and revision together with the existing imported-profile witness. A verified reopen discards uncommitted staging on v3 or v4, or publishes the matching receipt as `committed.json` on v5. Missing or inconsistent evidence blocks a v5 open. The desktop refuses chat on this read-only format.
+
+The restore test compares a separate snapshot copy against the original v4 inventory. Phase 2 provides no in-place restore, downgrade or permission to replace a newer generation. The recovery conditions below are required before any future restore tool can ship.
 
 ```mermaid
 ---

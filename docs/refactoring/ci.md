@@ -26,7 +26,7 @@ The macOS pull request and manual migration jobs in the [desktop workflow](../..
 
 ## Proposed hybrid memory qualification
 
-Phase 1 defines future gates for [hybrid memory](hybrid-memory.md). The existing v4 rehearsal remains the baseline. No hybrid job or measured result is claimed here.
+The desktop workspace tests include the Phase 2 schema, conversion, interruption and host refusal gates for [hybrid memory](hybrid-memory.md). The existing v4 rehearsal remains the runtime baseline. The broader checks below are planned.
 
 | Trigger | Required evidence before qualification |
 | --- | --- |

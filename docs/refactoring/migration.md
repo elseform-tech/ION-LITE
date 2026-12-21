@@ -8,7 +8,7 @@ For the currently runnable subset, see [disposable staging checks](../desktop-de
 
 ## Hybrid memory upgrade
 
-The [v5 cutover contract](sqlite-v5.md#version-transition) is Phase 1 documentation only. Keep the standard desktop, v3 and v4 paths intact. Require explicit format consent, an idle writer, a verified closed backup, a witnessed revision pair and an atomic conversion. Preserve department-only settings. Opening Settings or switching Off must never upgrade a profile. No v3 exporter or recovery reader may open v5 for writing. See the [failure matrix](testing.md#proposed-hybrid-memory-gates).
+The [v5 cutover contract](sqlite-v5.md#version-transition) is implemented for disposable, offline migration tests. Keep the standard desktop, v3 and v4 paths intact. Require explicit format consent, an idle writer, a verified closed backup, a witnessed revision pair and an atomic conversion. Preserve department-only settings. Opening Settings or switching Off must never upgrade a profile. No v3 exporter or recovery reader may open v5 for writing. See the [failure matrix](testing.md#proposed-hybrid-memory-gates).
 
 ## Debug cutover boundary
 

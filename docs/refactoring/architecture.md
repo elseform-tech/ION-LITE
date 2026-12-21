@@ -117,7 +117,7 @@ Arrows in this diagram mean compile-time dependency or an explicit IPC boundary.
 
 ## Storage ownership
 
-**Hybrid memory · future v5.** The [policy flow](hybrid-memory.md#2-who-can-see-what) keeps extraction proposals outside SQLite until Rust validates the current consent revision and evidence. The [writer contract](sqlite-v5.md) covers project and department audiences, provenance and revocation. The diagram below remains the current v3/v4 storage map.
+**Hybrid memory · offline v5 storage, planned runtime.** The [policy flow](hybrid-memory.md#2-who-can-see-what) keeps extraction proposals outside SQLite until Rust validates the current consent revision and evidence. The [writer contract](sqlite-v5.md) covers project and department audiences, provenance and revocation. The diagram below remains the current v3/v4 storage map.
 
 [Department memory](department-memory.md) is a V3 Lab extension. The [host](../../src-tauri/src/memory.rs) owns account checks, marker observations and worker context. The [writer](../../crates/ion-storage/src/v3/memory.rs) upgrades the lab database only on explicit project opt-in. The standard desktop remains on v2. Opening Team or viewing Memory alone leaves v3 intact.
 

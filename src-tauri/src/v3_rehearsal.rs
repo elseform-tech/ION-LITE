@@ -2260,3 +2260,14 @@ fn revoking_chief_expires_inflight_worker_approval() {
         [&run.turn], |_| Ok(())
     ).unwrap();
 }
+
+#[cfg(debug_assertions)]
+#[test]
+fn v5_rehearsal_refuses_chat_before_provider_setup() {
+    let lab = Lab(std::env::temp_dir().join(format!("ion-v5-{}", id())));
+    let mut profile = v3::desktop_profile::Profile::open(&lab.0).unwrap();
+    v3::hybrid::upgrade(&mut profile, true).unwrap();
+    drop(profile);
+    let error = Desktop::sandbox(&lab.0, json!({})).err().unwrap();
+    assert!(error.contains("offline verification"));
+}

@@ -152,6 +152,18 @@ node tools/visual-oracle.mjs --v3 --memory
 
 In V3 Lab, open **Team → Memory** for a permanent department. The project starts **Off**. Saving **Saved notes only** or **Automatic** upgrades the whole lab database to v4. Keep separate v3 profiles for rollback and recovery. Both enabled modes support manual notes. Automatic also observes local package, build, Python configuration and test markers after successful work. See [department memory](refactoring/department-memory.md) and [acceptance checks](refactoring/testing.md#department-memory-gates).
 
+### Check the offline v5 migration
+
+Run these from the repository root on macOS or Linux with the debug build prepared. Tests create disposable profiles. No model or account is required.
+
+```sh
+cargo test --locked --offline -p ion-storage --test v5_schema
+cargo test --locked --offline -p ion-storage --lib v3::hybrid
+cargo test --locked --offline -p ion-lite v5_rehearsal_refuses_chat_before_provider_setup
+```
+
+[Phase 2](refactoring/sqlite-v5.md#version-transition) has no upgrade button or startup conversion. Only the explicit storage call upgrades a Lab. A v5 profile cannot be used for chat or downgraded by the existing recovery tools. Keep the entire disposable generation together, including its private backup. A snapshot contains chat history and account-scoped notes.
+
 ### V3 history paging
 
 The [v3 overview](../crates/ion-storage/src/v3/desktop_read.rs) starts with up to 50 active and 50 archived chat summaries per project. Opening a chat loads its newest 10 turns. Request earlier pages to read older turns. Jobs are scoped to the loaded turns. Activity stays closed until clicked. Its continuation fetches 100 display entries at a time without delaying the final answer. Search returns 50 matches per page, including archived and unloaded chats. Scanning for a rare term can still take time. Opened pages can accumulate in the renderer until the window closes.

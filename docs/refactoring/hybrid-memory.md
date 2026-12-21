@@ -2,7 +2,7 @@
 
 [Handbook](index.md) · [SQLite v5 specification](sqlite-v5.md) · [Current v4 behavior](department-memory.md) · [Acceptance tests](testing.md#proposed-hybrid-memory-gates)
 
-**Phase 1 design decision.** A project can remember shared decisions and each permanent department can remember its own practices. The user controls both through **Settings → Memory**. This chapter defines the next Lab format. The standard desktop still uses v2 and the current Lab supports v3 with optional v4. No v5 reader, migration or settings change ships in this phase.
+**Phase 2 · Offline migration.** The design separates shared project decisions from private department practices. Planned controls live in **Settings → Memory**. The standard desktop still uses v2 and Lab chat supports v3 with optional v4. The v5 converter runs only on explicit request in a disposable Lab. Reopened v5 profiles are read-only. Learning, sharing and new controls remain future work.
 
 ## 1. What the user controls
 
@@ -169,7 +169,7 @@ These phases apply only to hybrid memory. They do not renumber the desktop rebui
 | Phase | Owner and deliverable | Required exit evidence |
 | --- | --- | --- |
 | **1 · Design** | Architecture, UX, Privacy, QA and Docs freeze this contract and the [schema](sqlite-v5.md). | Reviewed scope, settings, diagrams, decisions, failure cases and acceptance matrix. Documentation only. |
-| **2 · Storage** | Database and Engineering implement v5, integrity checks and recovery refusals. | Disposable v3 and populated v4 conversions preserve data and consent. Interrupted upgrades reopen safely. |
+| **2 · Storage** | Offline conversion, integrity checks and recovery refusals implemented. | Disposable v3 and populated v4 conversions preserve data and consent. Interrupted upgrades reopen safely. |
 | **3 · Learning** | Engineering and Research validate explicit decisions, corrections, observations and verified outcomes. | Source controls, provenance, skip, hostile text and no historic mining tested. |
 | **4 · Promotion and conflicts** | Architecture and Privacy enforce audience, revisions, exceptions and suppression. | No disclosure from repetition. Conflicts, concurrent updates, Undo and Forget survive restart tests. |
 | **5 · Retrieval** | Runtime and Performance merge scoped results before ACP handoff. | Captured outbound payloads prove isolation, revocation and budgets under load. |

@@ -12,7 +12,7 @@ Run the [offline Lab rehearsal](../desktop-development.md#check-department-memor
 
 ### Proposed hybrid memory gates
 
-These are Phase 1 acceptance criteria for [hybrid memory](hybrid-memory.md). The existing v4 rehearsal covers department memory only.
+Phase 2 covers the offline migration cases below. The remaining cases qualify the future runtime for [hybrid memory](hybrid-memory.md). The existing v4 rehearsal covers department memory only.
 
 Seed distinct synthetic facts for a project, two departments and a second project with identical department names. In fresh chats, inspect the actual outbound memory supplied to each role through a scripted ACP peer. Compare SQLite state before work, after completion and after two cold opens. Check notes, scope, provenance, pending candidates and suppression records. A model repeating a fact cannot establish how it got there.
 

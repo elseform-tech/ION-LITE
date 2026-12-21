@@ -204,6 +204,13 @@ impl Desktop {
         connection: Value,
         mut profile: ion_storage::v3::desktop_profile::Profile,
     ) -> Result<Self, String> {
+        if profile
+            .db
+            .query_row("PRAGMA query_only", [], |row| row.get::<_, bool>(0))
+            .map_err(|e| e.to_string())?
+        {
+            return Err("SQLite v5 is available for offline verification only. Use a separate v3 or v4 Lab profile for chat.".into());
+        }
         profile.recover(now() as i64)?;
         let epoch = profile.epoch()?;
         Self::with_database(home, connection, Database::V3(profile), Some(epoch))

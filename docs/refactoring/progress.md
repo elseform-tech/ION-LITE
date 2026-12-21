@@ -18,9 +18,11 @@
 
 ## Hybrid memory
 
-**Phase 1 · Design documented.** [Hybrid rules and seven phases](hybrid-memory.md) · [SQLite v5 contract](sqlite-v5.md) · [Settings and opt-out](ui-ux.md#proposed-v5-hybrid-memory) · [Privacy](privacy.md#proposed-v5-hybrid-memory) · [Test gates](testing.md#proposed-hybrid-memory-gates) · [CI evidence](ci.md#proposed-hybrid-memory-qualification).
+**Phase 2 · Offline migration implemented.** [Hybrid rules and seven phases](hybrid-memory.md) · [SQLite v5 contract](sqlite-v5.md) · [Settings and opt-out](ui-ux.md#proposed-v5-hybrid-memory) · [Privacy](privacy.md#proposed-v5-hybrid-memory) · [Test gates](testing.md#proposed-hybrid-memory-gates) · [CI evidence](ci.md#proposed-hybrid-memory-qualification).
 
-Phases 2–7 are planned. The next gate is a disposable v3/v4 migration rehearsal preserving department ownership, consent, pins, suppression and recovery evidence. The 17-table format, conversation learning, promotion and immediate opt-out are design targets. No implementation or v5 test result is claimed. Desktop phase exits remain separate.
+[Reproduce the storage checks](../desktop-development.md#check-the-offline-v5-migration). Local macOS tests passed for direct v3 and populated v4 conversion, restored snapshot inventory, forced exits on both sides of commit, a full database, rejected tampering, retry and cold reopen. All nine index plans were exercised. The desktop refuses v5 before starting chat. No live profile was converted.
+
+Phase 3 covers learning. Promotion, retrieval, Settings opt-out and cross-platform qualification remain in Phases 4–7. Desktop phase exits remain separate.
 
 ## Database readiness
 

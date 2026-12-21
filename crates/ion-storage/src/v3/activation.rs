@@ -43,7 +43,7 @@ fn layout(root: &Path, digest: &str, imported: bool) -> Result<(Value, PathBuf)>
     let required = files.len();
     // Opening the owner database rolls back a hot DELETE journal before inspection.
     files.push("ion.sqlite3-journal");
-    let found = inventory(&dir, &files, &[])?;
+    let found = inventory(&dir, &files, &[hybrid::DIR])?;
     if files[..required]
         .iter()
         .any(|name| !found.iter().any(|v| v == name))
@@ -328,10 +328,10 @@ pub fn open_checked(
     .map_err(err)?;
     db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;")
         .map_err(err)?;
-    if memory::check_schema(&db)?
+    if hybrid::check_open(&db)?
         && (!active || (imported && (!fast || previous["revision_witness"] != 1)))
     {
-        return Err("Unsealed v4 activation".into());
+        return Err("Unsealed memory activation".into());
     }
     let (identity,stamp):(Value,Option<i64>)=db.query_row("SELECT json_array(profile_id,generation_id,source_kind,source_digest,
         legacy_digest,migration_id,backup_ref,imported_at,created_at),activated_at FROM profile
@@ -427,7 +427,7 @@ pub fn open_checked(
     }
     #[cfg(test)]
     tests::cut("complete");
-    Ok(Profile {
+    hybrid::finish_open(Profile {
         db,
         #[cfg(unix)]
         review: None,

@@ -1,6 +1,6 @@
 # System overview
 
-**Phase 1 design extension.** [Hybrid memory](hybrid-memory.md) adds an optional project audience alongside permanent department knowledge. The [v5 schema](sqlite-v5.md) is a future Lab format. Current behavior is described in the [v4 guide](department-memory.md).
+**Phase 2 · Offline storage.** [Hybrid memory](hybrid-memory.md) adds an optional project audience alongside permanent department knowledge. The [v5 schema](sqlite-v5.md) is available for disposable migration rehearsals. Current behavior is described in the [v4 guide](department-memory.md).
 
 Ion coordinates work in a project folder. Its Rust core decides who can act and records the result in SQLite. An agent runtime supplies the model session and executes native tools.
 
