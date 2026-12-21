@@ -116,7 +116,8 @@ static void capture(WKWebView *view, NSUInteger step, NSString *script) {
         [view.window setContentSize:NSMakeSize(660,480)];
         view.pageZoom = 1.25;
     }
-    if ([state isEqual:@"chat-view"] && step % 2 == 0) {
+    // macOS may constrain the initial window to the CI display's work area.
+    if (([state isEqual:@"start"] || [state isEqual:@"chat-view"]) && step % 2 == 0) {
         view.pageZoom = 1;
         [view.window setContentSize:NSMakeSize(1180,787)];
     }
