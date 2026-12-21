@@ -195,12 +195,15 @@ pub(super) fn bindings(db: &Connection, project: &str, recipients: &Value) -> Re
 }
 
 fn matching(i: &Intent<'_>, a: &Assignment<'_>) -> bool {
+    // The retry digest uses the original picker selections. The native resolver
+    // adds typed mentions and expanded members, then groups recipients by kind.
     a.recipients["items"].as_array().is_some_and(|items| {
-        items.len() == i.recipients.len()
-            && items
-                .iter()
-                .zip(i.recipients)
-                .all(|(item, (name, id))| item["name"] == *name && item["id"] == *id)
+        items.len() <= 48
+            && i.recipients.iter().all(|(name, id)| {
+                items
+                    .iter()
+                    .any(|item| item["name"] == *name && item["id"] == *id)
+            })
     })
 }
 

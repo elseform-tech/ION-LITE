@@ -133,6 +133,43 @@ pub(super) fn run(s: &mut Session, id: &str, prompt: &str, to: &[(&str, &str)]) 
 }
 
 #[test]
+fn memory_follows_native_mentions_and_preserves_retry_intent() -> Result<()> {
+    let group = json!({"name":"Design","id":"d"});
+    let member = json!({"name":"Sam","id":"tester"});
+    let everyone = json!({"name":"Design","id":"d","memberIds":["designer"]});
+    for (prompt, picks, eligible) in [
+        ("@Design", json!([]), true),
+        ("@Design @Sam", json!([group, member]), true),
+        ("@Design", json!([everyone]), true),
+        ("@Design", json!([everyone]), false),
+    ] {
+        let lab = Lab::new()?;
+        let mut s = fixture(&lab)?;
+        s.configure("p", SCOPE, false, true, true)?;
+        let mut projects = json!([project(&lab)]);
+        let mut request = json!({"project":"p","prompt":prompt,"mentions":picks,
+            "skipMemory":!eligible,"clientOperationId":format!("{}:send",s.profile.epoch()?)});
+        let id = ion_core::update(&mut projects, "/api/turn", &request, &json!([]))?;
+        assert_eq!(
+            s.submit(&request, Some(&projects[0]["tasks"][0]), SCOPE)?,
+            None
+        );
+        assert_eq!(
+            count(
+                &s.profile.db,
+                "SELECT json_extract(verification_policy,'$.memory.eligible') FROM turns"
+            )?,
+            i64::from(eligible),
+            "{request}"
+        );
+        assert_eq!(s.submit(&request, None, SCOPE)?.as_deref(), id.as_str());
+        request["mentions"] = json!([group]);
+        assert!(s.submit(&request, None, SCOPE).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn explicit_decisions_and_private_preferences_survive_reopen() -> Result<()> {
     let lab = Lab::new()?;
     let mut s = fixture(&lab)?;
