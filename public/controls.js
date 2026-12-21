@@ -211,13 +211,18 @@ function settingsTabs(prefs,initial,owner,post,esc) {
   activate([...tabs].find(tab=>tab.dataset.settings === initial) || tabs[0])
 }
 
-let checking, availableUpdate
+let checking, availableUpdate, installing, progressText
+const updateBadge = document.getElementById('update-available')
 function updateNotice(release) {
-  const badge = document.getElementById('update-available')
-  availableUpdate = release.enabled && release.available && !release.installed ? release : null
-  const message = availableUpdate ? 'Update available · ION-Lite v'+release.available : ''
-  badge.hidden = !availableUpdate
-  badge.title = message
+  const installed = release.installed
+  availableUpdate = release.enabled && (release.available || installed) ? release : null
+  const message = installed ? 'Restart to use ION-Lite v'+installed
+    : availableUpdate ? 'Update available · ION-Lite v'+release.available : ''
+  updateBadge.hidden = !availableUpdate
+  updateBadge.title = message
+  updateBadge.dataset.action = installed ? 'restart' : 'settings'
+  updateBadge.querySelector('i').innerHTML = installed ? icons.refresh : icons.download
+  updateBadge.querySelector('span').textContent = installed ? 'Restart' : 'Update'
   document.getElementById('update-status').textContent = message
   return release
 }
@@ -229,9 +234,27 @@ export function checkForUpdates() {
     .finally(()=>{ checking = null })
 }
 
+function updateProgress(text) {
+  if (!installing) return
+  progressText = text.endsWith('%') ? 'Downloading '+text : text
+  updateBadge.querySelector('span').textContent = text.endsWith('%') ? text : 'Updating…'
+  const label = document.querySelector('#prefs-updates button span')
+  if (label) label.textContent = progressText
+}
+
 async function releaseInfo(check,version) {
+  if (installing) return installing
   if (!check) return availableUpdate || await checking || window.ionDesktop.release(false)
-  return updateNotice(await window.ionDesktop.release(true,version))
+  if (!version) return updateNotice(await window.ionDesktop.release(true))
+  installing = window.ionDesktop.release(true,version,updateProgress)
+  try {
+    return updateNotice(await installing)
+  } catch (error) {
+    updateBadge.querySelector('span').textContent = 'Update'
+    throw error
+  } finally {
+    installing = progressText = null
+  }
 }
 
 function showUpdates(panel) {
@@ -244,14 +267,21 @@ function showUpdates(panel) {
   let version
   async function refresh(check) {
     action.disabled = true
-    status.textContent = version ? 'Updating…' : check || checking ? 'Checking GitHub…' : ''
+    status.textContent = check || checking ? 'Checking GitHub…' : ''
+    if (version || installing) {
+      status.textContent = ''
+      action.querySelector('span').textContent = progressText || 'Preparing…'
+    }
     try {
       const release = await releaseInfo(check,version)
       panel.querySelector('small').textContent = 'v'+release.version
       version = release.available
       if (release.installed) {
-        action.hidden = true
-        status.textContent = 'Reopen ION-Lite to use v'+release.installed+'.'
+        action.querySelector('span').textContent = 'Restart'
+        action.onclick = null
+        action.dataset.action = 'restart'
+        action.disabled = false
+        status.textContent = 'v'+release.installed+' installed.'
         return
       }
       if (!release.enabled) {

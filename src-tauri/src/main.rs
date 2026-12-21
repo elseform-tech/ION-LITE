@@ -504,7 +504,7 @@ fn main() {
         return;
     }
     desktop_builder().invoke_handler(tauri::generate_handler![
-            snapshot, subscribe, update, external, updates::release,
+            snapshot, subscribe, update, external, updates::release, updates::restart_after_update,
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             dictation::dictate,
             #[cfg(any(target_os = "macos", target_os = "linux"))]

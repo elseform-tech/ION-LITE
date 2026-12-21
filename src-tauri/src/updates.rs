@@ -2,7 +2,7 @@
 use crate::{Shared, allowed};
 use serde_json::{Value, json};
 use std::time::Duration;
-use tauri::{Manager, WebviewWindow, async_runtime::Mutex};
+use tauri::{Manager, WebviewWindow, async_runtime::Mutex, ipc::Channel};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -34,7 +34,26 @@ fn idle(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
-async fn install(window: WebviewWindow, update: Update) -> Result<Option<String>, String> {
+#[tauri::command]
+pub fn restart_after_update(window: WebviewWindow) -> Result<(), String> {
+    allowed(&window)?;
+    if INSTALLED
+        .try_lock()
+        .map_err(|_| "Update in progress.")?
+        .is_none()
+    {
+        return Err("No installed update to restart into.".into());
+    }
+    idle(&window)?;
+    window.app_handle().request_restart();
+    Ok(())
+}
+
+async fn install(
+    window: WebviewWindow,
+    update: Update,
+    progress: Channel<String>,
+) -> Result<Option<String>, String> {
     idle(&window)?;
     let mut installed = INSTALLED.try_lock().map_err(|_| "Update in progress.")?;
     if installed.is_some() {
@@ -43,7 +62,7 @@ async fn install(window: WebviewWindow, update: Update) -> Result<Option<String>
     let prompt = window
         .dialog()
         .message(format!(
-            "Install ION-Lite {}? Reopen the app when you're ready to use it.",
+            "Install ION-Lite {}? You can restart when you're ready.",
             update.version
         ))
         .parent(&window)
@@ -57,11 +76,29 @@ async fn install(window: WebviewWindow, update: Update) -> Result<Option<String>
     if !accepted {
         return Ok(None);
     }
+    let mut received = 0u64;
+    let mut last = None;
+    let _ = progress.send("Downloading…".into());
     let bytes = update
-        .download(|_, _| {}, || {})
+        .download(
+            |chunk, total| {
+                received += chunk as u64;
+                if let Some(size) = total.filter(|n| *n > 0) {
+                    let percent = (received.saturating_mul(100) / size).min(100);
+                    if last != Some(percent) {
+                        last = Some(percent);
+                        let _ = progress.send(format!("{percent}%"));
+                    }
+                }
+            },
+            || {
+                let _ = progress.send("Verifying…".into());
+            },
+        )
         .await
         .map_err(|_| "Could not download or verify the update.")?;
     idle(&window)?;
+    let _ = progress.send("Installing…".into());
     tauri::async_runtime::spawn_blocking(move || {
         update
             .install(bytes)
@@ -78,6 +115,7 @@ pub async fn release(
     window: WebviewWindow,
     check: bool,
     install_version: Option<String>,
+    progress: Channel<String>,
 ) -> Result<Value, String> {
     allowed(&window)?;
     let mut result = json!({"version":window.package_info().version.to_string(),"enabled":false});
@@ -131,7 +169,7 @@ pub async fn release(
     result["available"] = json!(version);
     if install_version.as_ref() == Some(version) {
         update.timeout = Some(Duration::from_secs(900));
-        result["installed"] = json!(install(window, update).await?);
+        result["installed"] = json!(install(window, update, progress).await?);
     }
     Ok(result)
 }

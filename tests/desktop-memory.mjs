@@ -90,11 +90,13 @@ function dashboard(id,department){
 const writes=[],turns=[],requests=[]
 const releases=[]
 window.ionDesktop={
-  async release(check,install){
+  async release(check,install,progress){
     releases.push([check,install])
     if(releases.length===1) return new Promise((resolve,reject)=>{window.completeCheck=resolve;window.offline=reject})
+    if(install) await new Promise(resolve=>{window.progress=progress;window.finishInstall=resolve})
     return {version:'0.2.0', enabled:true,installed:install}
   },
+  restartAfterUpdate(){window.restarted=true},
   state:async()=>Response.json([project,other]),
   subscribe(refresh){window.refresh=refresh;refresh()},
   async post(action,data){
@@ -416,8 +418,18 @@ async function startupUpdates(){
   await wait("q('#prefs-updates span')?.textContent==='Install v0.2.1'")
   assert.deepEqual(await evaluate('releases'),[[true,null]])
   await evaluate("q('#prefs-updates button').click()")
-  await wait("q('#update-available').hidden && q('#prefs-updates p').textContent.includes('Reopen')")
+  await evaluate("progress('42%')")
+  await wait("q('#prefs-updates span').textContent==='Downloading 42%' && q('#update-available span').textContent==='42%'")
+  await escape()
+  await evaluate("q('#update-available').click()")
+  await wait("q('#prefs-updates span')?.textContent==='Downloading 42%' && q('#prefs-updates button').disabled")
+  await evaluate("progress('Installing…');finishInstall()")
+  await wait("q('#update-available span').textContent==='Restart' && q('#prefs-updates span').textContent==='Restart'")
   assert.deepEqual(await evaluate('releases'),[[true,null],[true,'0.2.1']])
+  await evaluate("q('#prompt').value='Keep this';q('#prefs-updates button').click()")
+  await wait("q('#dialog > .error').textContent.includes('drafts') && !window.restarted")
+  await evaluate("q('#prompt').value='';q('#prefs-updates button').click()")
+  await wait("window.restarted")
   for (const result of ["completeCheck({version:'0.2.1',enabled:true})","offline(Error('Offline'))"]) {
     await evaluate('window.offline=null')
     await call('Page.reload')
@@ -446,7 +458,7 @@ async function updates(){
   await evaluate("q('#prefs-updates button').click()")
   await wait("q('#prefs-updates span').textContent==='Install v0.2.1'")
   await evaluate("q('#prefs-updates button').click()")
-  await wait("q('#prefs-updates p').textContent.includes('Reopen')")
+  await wait("q('#prefs-updates span').textContent==='Restart'")
   assert.deepEqual(await evaluate('calls'),[[false,null],[true,null],[true,null],[true,'0.2.1']])
   await escape()
 }

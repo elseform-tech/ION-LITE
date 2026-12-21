@@ -10,7 +10,7 @@ ION-Lite is a local-first desktop app for coordinating a project’s Chief, work
 
 Get the [latest release](https://github.com/elseform-tech/ION-LITE/releases/latest) for Apple silicon or Linux x86-64. Full includes Codex. Slim for macOS uses your existing Codex CLI. The v0.2.1 macOS packages use ad hoc signing and are unnotarized. macOS may block them.
 
-Starting with v0.2.1, the app checks for updates after startup. Select **Update** beside Settings to review a newer version. You can also use **Settings → Updates → Check for updates**, including on v0.2.0. Confirm installation, then quit and reopen. Builds older than v0.2.0 need a manual install first. [Update and release details](docs/desktop-development.md#desktop-updates-from-v020)
+Starting with v0.2.1, the app checks for updates after startup. Select **Update** beside Settings to review a newer version. You can also use **Settings → Updates → Check for updates**, including on v0.2.0. Confirm installation, then choose **Restart** when ready. On v0.2.0, quit and reopen manually. Builds older than v0.2.0 need a manual install first. [Update and release details](docs/desktop-development.md#desktop-updates-from-v020)
 
 ## Working with departments
 

@@ -651,7 +651,7 @@ To reopen the reference, use the [external Electron launch](#compare-with-electr
 
 Starting with v0.2.1, the desktop requests the latest GitHub release manifest over HTTPS once after the workspace appears. A newer version adds an **Update** button beside Settings. A small dot marks the sidebar button when collapsed. Offline failures stay quiet. Startup never downloads an installer or interrupts a conversation.
 
-Choose **Update** to review the version or open **Settings → Updates → Check for updates** manually. The original v0.2.0 release checks only on request. Finish active tasks and save replies first. Choose **Install**, confirm the native prompt, then quit and reopen. Linux may ask for permission to install the Debian package. Builds older than v0.2.0 need a manual install first.
+Choose **Update** to review the version or open **Settings → Updates → Check for updates** manually. The original v0.2.0 release checks only on request. Finish active tasks and save replies first. Choose **Install** and confirm the native prompt. From v0.2.1, the button shows the download percentage when the file size is known, then verification and installation. Select **Restart** in the sidebar or Settings after installation. Finish dictation and send or clear drafts first. On v0.2.0, quit and reopen manually. Linux may ask for permission to install the Debian package. Builds older than v0.2.0 need a manual install first.
 
 Full and Slim on Apple silicon and Full on Linux x86-64 each select their own package. Debug, Lab and Recovery builds cannot update into the standard app. The updater verifies the package and its signed version against the bundled public key. The update signature is separate from Apple Developer ID and notarization.
 

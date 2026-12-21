@@ -1691,12 +1691,28 @@ async function action(el) {
   }
 }
 
+async function restartAfterUpdate(button) {
+  try {
+    if (pending || $('#dictate').getAttribute('aria-pressed') === 'true')
+      throw Error('Finish sending or dictating before restarting.')
+    if (input.value.trim() || [...drafts.keys()].some(id=>!project || id!==key()))
+      throw Error('Send or clear your drafts before restarting.')
+    button.disabled = true
+    await window.ionDesktop.restartAfterUpdate()
+  } catch (error) {
+    button.disabled = false
+    if (!dialog.open) settings('updates')
+    $('#dialog > .error').textContent = error.message
+  }
+}
+
 function failure(e) {
   if (dialog.open) $('#dialog .error').textContent = e.message
   else if (e.message !== $('#saveError').textContent) notice(e.message)
 }
 document.addEventListener('click', event => {
   const btn = event.target.closest('button')
+  if (btn?.dataset.action === 'restart') return restartAfterUpdate(btn)
   if (btn && (project || ['folder','settings','close'].includes(btn.dataset.action))) action(btn).catch(failure)
   if (event.target === $('#panel-shade')) showPanel()
   if (event.target === $('#shade')) closeDrawer()
