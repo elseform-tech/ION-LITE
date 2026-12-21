@@ -88,7 +88,13 @@ function dashboard(id,department){
     department:department||null,total:1,matched:1,entries:[note]})
 }
 const writes=[],turns=[],requests=[]
+const releases=[]
 window.ionDesktop={
+  async release(check,install){
+    releases.push([check,install])
+    if(releases.length===1) return new Promise((resolve,reject)=>{window.completeCheck=resolve;window.offline=reject})
+    return {version:'0.2.0', enabled:true,installed:install}
+  },
   state:async()=>Response.json([project,other]),
   subscribe(refresh){window.refresh=refresh;refresh()},
   async post(action,data){
@@ -396,6 +402,32 @@ async function skip(){
   assert.equal(await evaluate("q('#skip-memory').checked"),false)
   await escape()
 }
+async function startupUpdates(){
+  assert.deepEqual(await evaluate('releases'),[[true,null]])
+  assert.equal(await evaluate("q('#update-available').hidden && !q('#dialog').open"),true)
+  await evaluate("q('#prompt').focus();completeCheck({version:'0.2.0',enabled:true,available:'0.2.1'})")
+  await wait("!q('#update-available').hidden")
+  assert.equal(await evaluate("document.activeElement===q('#prompt') && !q('#dialog').open && !q('#notice').textContent"),true)
+  assert.match(await evaluate("q('#update-status').textContent"),/0\.2\.1/)
+  assert.equal(await evaluate("getComputedStyle(q('#open'),'::after').width"),'6px')
+  await evaluate("q('#open').click()")
+  await tabTo('#update-available')
+  await space()
+  await wait("q('#prefs-updates span')?.textContent==='Install v0.2.1'")
+  assert.deepEqual(await evaluate('releases'),[[true,null]])
+  await evaluate("q('#prefs-updates button').click()")
+  await wait("q('#update-available').hidden && q('#prefs-updates p').textContent.includes('Reopen')")
+  assert.deepEqual(await evaluate('releases'),[[true,null],[true,'0.2.1']])
+  for (const result of ["completeCheck({version:'0.2.1',enabled:true})","offline(Error('Offline'))"]) {
+    await evaluate('window.offline=null')
+    await call('Page.reload')
+    await wait("typeof window.offline==='function' && q('#launch')?.hidden && !q('#dialog').open")
+    await evaluate(result)
+    await evaluate("refresh()")
+    assert.deepEqual(await evaluate('releases'),[[true,null]])
+    assert.equal(await evaluate("q('#update-available').hidden && !q('#notice').textContent && !q('#update-status').textContent"),true)
+  }
+}
 async function updates(){
   await evaluate(`window.calls=[]
     window.ionDesktop.release=async(check,install)=>{
@@ -420,6 +452,7 @@ async function updates(){
 }
 try {
   await start()
+  await startupUpdates()
   await updates()
   await busy()
   await changedAccount()

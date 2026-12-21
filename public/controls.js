@@ -211,6 +211,29 @@ function settingsTabs(prefs,initial,owner,post,esc) {
   activate([...tabs].find(tab=>tab.dataset.settings === initial) || tabs[0])
 }
 
+let checking, availableUpdate
+function updateNotice(release) {
+  const badge = document.getElementById('update-available')
+  availableUpdate = release.enabled && release.available && !release.installed ? release : null
+  const message = availableUpdate ? 'Update available · ION-Lite v'+release.available : ''
+  badge.hidden = !availableUpdate
+  badge.title = message
+  document.getElementById('update-status').textContent = message
+  return release
+}
+
+// Only the explicit Install action may pass a version to the native updater.
+export function checkForUpdates() {
+  if (!window.ionDesktop.release) return
+  checking = window.ionDesktop.release(true).then(updateNotice).catch(()=>null)
+    .finally(()=>{ checking = null })
+}
+
+async function releaseInfo(check,version) {
+  if (!check) return availableUpdate || await checking || window.ionDesktop.release(false)
+  return updateNotice(await window.ionDesktop.release(true,version))
+}
+
 function showUpdates(panel) {
   if (panel.childElementCount) return
   panel.innerHTML = `<h3>ION-Lite <small></small></h3>${landscape()}
@@ -221,9 +244,9 @@ function showUpdates(panel) {
   let version
   async function refresh(check) {
     action.disabled = true
-    status.textContent = version ? 'Updating…' : check ? 'Checking GitHub…' : ''
+    status.textContent = version ? 'Updating…' : check || checking ? 'Checking GitHub…' : ''
     try {
-      const release = await window.ionDesktop.release(check,version)
+      const release = await releaseInfo(check,version)
       panel.querySelector('small').textContent = 'v'+release.version
       version = release.available
       if (release.installed) {

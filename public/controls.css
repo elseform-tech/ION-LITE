@@ -1,6 +1,18 @@
 #initial-settings { display:none }
 .first-run main > header #initial-settings { display:flex; margin-left:auto }
-.settings { margin-top:auto; justify-content:flex-start; gap:12px; padding:9px 11px; font-size:13.5px }
+.sidebar-settings { display:flex; align-items:center; margin-top:auto }
+.settings { flex:1; justify-content:flex-start; gap:12px; padding:9px 11px; font-size:13.5px }
+#update-available {
+  color:var(--secondary); background:var(--subtle); border:1px solid var(--line);
+  border-radius:20px; font-size:12px; font-weight:500; gap:5px; padding:5px 10px;
+}
+#update-available .icon { width:15px; height:15px; color:var(--link) }
+#update-available:hover { background:var(--hover); color:var(--ink) }
+#update-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+body:has(#update-available:not([hidden])) :is(#open,#initial-settings,[data-settings=updates]) { position:relative }
+body:has(#update-available:not([hidden])) :is(#open,#initial-settings,[data-settings=updates])::after {
+  content:""; position:absolute; top:4px; right:3px; width:6px; height:6px; border-radius:50%; background:var(--blue);
+}
 #inference { display:flex; align-items:center; min-width:0; margin-left:auto; margin-right:6px; gap:2px }
 #inference select { field-sizing:content; max-width:190px; min-width:0; border:0; border-radius:8px; padding:7px 4px; background:transparent; color:light-dark(#5f626a, #c3c8d3); font-size:13px; cursor:pointer }
 #inference select:enabled:hover { background:var(--hover); color:var(--ink) }

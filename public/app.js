@@ -1,7 +1,7 @@
 import { customize } from './customize.js'
 import { dictation } from './dictation.js'
 import { showMemory } from './memory.js'
-import { connect, loadMemory, ready, selectModel, botSettings, effortLabel } from './controls.js'
+import { connect, checkForUpdates, loadMemory, ready, selectModel, botSettings, effortLabel } from './controls.js'
 import { renderActivity } from './activity.js'
 import { renderRequest } from './requests.js'
 import { mentions, recipientChip } from './mentions.js'
@@ -29,6 +29,7 @@ function reveal() {
   if (launch.hidden) return
   launch.hidden = true
   $('main').inert = $('#sidebar').inert = false
+  checkForUpdates()
 }
 $('main').inert = $('#sidebar').inert = true
 // Slow or disconnected providers must never block access to saved history.
@@ -1613,7 +1614,7 @@ async function action(el) {
       return data.groupId ? departmentEditor(entry) : botEditor(entry)
     }
     case 'routing': return routingEditor(data.groupId || data.target, !!data.groupId, data.turn)
-    case 'settings': return settings()
+    case 'settings': return settings(data.section)
     case 'close': return dialog.close()
     case 'start-empty':
       if (project.recovery) return

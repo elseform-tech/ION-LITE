@@ -52,12 +52,16 @@
       <div id="tasks"></div>
       <button id="archive" data-action="archive" hidden></button>
     </section>
-    <button class="settings" data-action="settings"><i data-icon="settings"></i>Settings</button>
+    <footer class="sidebar-settings">
+      <button class="settings" data-action="settings"><i data-icon="settings"></i>Settings</button>
+      <button id="update-available" data-action="settings" data-section="updates" aria-describedby="update-status" hidden><i data-icon="download"></i>Update</button>
+    </footer>
   </aside>
+  <span id="update-status" role="status"></span>
   <main class="empty">
     <header>
-      <button id="initial-settings" aria-label="Settings" data-icon="settings" data-action="settings"></button>
-      <button id="open" data-action="toggle" aria-label="Open sidebar" data-icon="layout-sidebar"></button>
+      <button id="initial-settings" aria-label="Settings" aria-describedby="update-status" data-icon="settings" data-action="settings"></button>
+      <button id="open" data-action="toggle" aria-label="Open sidebar" aria-describedby="update-status" data-icon="layout-sidebar"></button>
       <button id="project" data-action="projects" aria-label="Switch project" aria-haspopup="dialog"></button>
       <div id="handoffs" role="group" aria-label="Task participants"></div>
       <button id="stop" hidden form="composer" formnovalidate aria-label="Stop task" data-icon="player-stop"></button>
