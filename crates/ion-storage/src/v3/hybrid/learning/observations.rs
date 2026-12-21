@@ -328,7 +328,8 @@ pub(super) fn collect(
                         content: content.clone(),
                         job: Some(job.clone()),
                         evidence: None,
-                        correction: false,
+                        // Current markers supersede editable file facts at the same scope.
+                        correction: true,
                         observed: None,
                         proof: None,
                     }),

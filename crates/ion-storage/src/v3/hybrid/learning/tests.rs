@@ -496,6 +496,70 @@ pub(super) mod workers {
     }
 
     #[test]
+    fn changed_lockfile_replaces_only_the_observed_fact_and_its_source() -> Result<()> {
+        let lab = Lab::new()?;
+        let mut s = fixture(&lab)?;
+        s.configure("p", SCOPE, true, true, true)?;
+        run(&mut s, "decision", NPM, &[])?;
+        let npm = lab.0.join("package-lock.json");
+        std::fs::write(&npm, "{}").map_err(err)?;
+        dispatch_and_verify(&mut s, &lab, "first")?;
+        complete(&mut s, "first", Outcome::Done, SCOPE)?;
+        assert_eq!(
+            count(
+                &s.profile.db,
+                "SELECT count(*) FROM memory_entries
+            WHERE origin='file' AND content LIKE '%package-lock.json%'"
+            )?,
+            1
+        );
+        let pnpm = lab.0.join("pnpm-lock.yaml");
+        std::fs::rename(&npm, &pnpm).map_err(err)?;
+        dispatch_and_verify(&mut s, &lab, "second")?;
+        complete(&mut s, "second", Outcome::Done, SCOPE)?;
+        assert_eq!(count(&s.profile.db, "SELECT count(*) FROM memory_entries
+            JOIN memory_sources USING(entry_id,project_id) WHERE origin='file'
+            AND fact_key='project.packages' AND content LIKE '%pnpm-lock.yaml%' AND turn_id='second'")?, 1);
+        assert_eq!(
+            count(
+                &s.profile.db,
+                "SELECT count(*) FROM memory_sources WHERE turn_id='first'"
+            )?,
+            0
+        );
+        assert_eq!(
+            count(
+                &s.profile.db,
+                "SELECT count(*) FROM memory_entries
+            WHERE origin='user' AND state='active' AND content='Use npm for this project.'"
+            )?,
+            1
+        );
+        let id: String = s
+            .profile
+            .db
+            .query_row(
+                "SELECT entry_id FROM memory_entries WHERE origin='file'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(err)?;
+        s.pin(&s.note("p", &id)?, SCOPE, true, 100)?;
+        std::fs::rename(pnpm, npm).map_err(err)?;
+        dispatch_and_verify(&mut s, &lab, "third")?;
+        complete(&mut s, "third", Outcome::Done, SCOPE)?;
+        assert_eq!(
+            count(
+                &s.profile.db,
+                "SELECT count(*) FROM memory_entries
+            WHERE pinned=1 AND content LIKE '%pnpm-lock.yaml%'"
+            )?,
+            1
+        );
+        s.close()
+    }
+
+    #[test]
     fn file_markers_and_registered_checks_follow_separate_switches() -> Result<()> {
         let lab = Lab::new()?;
         let mut s = fixture(&lab)?;
