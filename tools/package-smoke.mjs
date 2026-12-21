@@ -1,6 +1,7 @@
 // node tools/package-smoke.mjs [--v3 | --slim /absolute/path/to/codex] [bundle/Contents]
 // Linux: xvfb-run -a node tools/package-smoke.mjs [--v3] /absolute/extracted-root
 import { smokeLab } from './package-smoke-v3.mjs'
+import pkg from '../package.json' with {type:'json'}
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, execFileSync } from 'node:child_process'
 import { accessSync, constants, statSync, mkdtempSync, mkdirSync, rmSync, existsSync, realpathSync, writeFileSync, readdirSync, symlinkSync } from 'node:fs'
@@ -134,7 +135,7 @@ async function ordinary(){
   }
   const agent=start(join(runtime,'node'),[join(runtime,'codex-acp.mjs')])
   const lines=createInterface({input:agent.stdout})
-  agent.stdin.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'ion-lite',version:'0.2.0-alpha.4'}}})+'\n')
+  agent.stdin.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'ion-lite',version:pkg.version}}})+'\n')
   const [line]=await Promise.race([once(lines,'line'), once(lines,'close').then(()=>{throw Error('Adapter disconnected')})])
   const {result,error}=JSON.parse(line);assert(!error,JSON.stringify(error))
   assert.equal(result.protocolVersion,1)

@@ -1398,7 +1398,7 @@ fn interrupt_at(phase: &str) {
         if phase != "effect" {
             use v3::dispatch::{self, Admission};
             let record:Value=profile.db.query_row("SELECT json_array(o.operation_id,s.task_id,s.turn_id,s.client_operation_id,s.request_digest,
-                o.state,o.result,t.outcome,revision,(SELECT json_group_array(json_array(job_id,status,report) ORDER BY seq) FROM jobs))
+                o.state,o.result,t.outcome,revision,json((SELECT json_group_array(json_array(job_id,status,report) ORDER BY seq) FROM jobs)))
                 FROM operations o JOIN submissions s USING (turn_id,task_id) JOIN turns t USING(turn_id,task_id) CROSS JOIN profile
                 WHERE o.logical_id='fixture-1' AND o.args_digest=? AND t.phase='terminal'
                   AND (SELECT count(*) FROM operations)=1 AND (SELECT count(*) FROM submissions)=1",

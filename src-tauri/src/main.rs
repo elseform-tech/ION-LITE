@@ -41,6 +41,7 @@ mod performance;
 mod state;
 mod team;
 mod turns;
+mod updates;
 #[cfg(test)]
 mod v3_rehearsal;
 
@@ -502,17 +503,8 @@ fn main() {
         }
         return;
     }
-    let builder = tauri::Builder::default();
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    let builder = builder.on_page_load(|view, payload| {
-        if view.label() == "main"
-            && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
-        {
-            let _ = view.run_on_main_thread(dictation::cancel_on_main_thread);
-        }
-    });
-    builder.invoke_handler(tauri::generate_handler![
-            snapshot, subscribe, update, external,
+    desktop_builder().invoke_handler(tauri::generate_handler![
+            snapshot, subscribe, update, external, updates::release,
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             dictation::dictate,
             #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -555,8 +547,6 @@ fn main() {
                 }))
             });
         })
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let home = std::env::var_os("ION_HOME")
                 .map(PathBuf::from)
@@ -646,6 +636,10 @@ fn main() {
                 mark_memory_clean(window);
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if updates::installing() {
+                    api.prevent_close();
+                    return;
+                }
                 let Some(state) = window.try_state::<Shared>() else {
                     return;
                 };
@@ -700,4 +694,20 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("Could not start Ion Lite");
+}
+
+fn desktop_builder() -> tauri::Builder<tauri::Wry> {
+    let builder = tauri::Builder::default();
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    let builder = builder.on_page_load(|view, payload| {
+        if view.label() == "main"
+            && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
+        {
+            let _ = view.run_on_main_thread(dictation::cancel_on_main_thread);
+        }
+    });
+    builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
 }

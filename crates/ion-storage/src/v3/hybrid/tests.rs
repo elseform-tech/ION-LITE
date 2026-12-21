@@ -330,16 +330,16 @@ fn v4_inventory(db: &Connection) -> Result<Value> {
     db.query_row(
         "SELECT json_object(
           'revision',(SELECT revision FROM profile),
-          'settings',(SELECT json_group_array(json_array(project_id,mode,scope_key) ORDER BY project_id)
-                      FROM memory_settings),
-          'notes',(SELECT json_group_array(json_array(entry_id,project_id,department_id,fact_key,
-                      content,pinned,source_job,digest,updated_at) ORDER BY entry_id) FROM department_memory),
-          'sources',(SELECT json_group_array(json_array(j.job_id,j.actor_snapshot,j.status,j.ended_at,
+          'settings',json((SELECT json_group_array(json_array(project_id,mode,scope_key) ORDER BY project_id)
+                      FROM memory_settings)),
+          'notes',json((SELECT json_group_array(json_array(entry_id,project_id,department_id,fact_key,
+                      content,pinned,source_job,digest,updated_at) ORDER BY entry_id) FROM department_memory)),
+          'sources',json((SELECT json_group_array(json_array(j.job_id,j.actor_snapshot,j.status,j.ended_at,
                       t.turn_id,t.task_id,a.project_id) ORDER BY j.job_id)
                       FROM jobs j JOIN turns t USING(turn_id) JOIN tasks a USING(task_id)
-                      WHERE j.job_id IN (SELECT source_job FROM department_memory)),
-          'forgotten',(SELECT json_group_array(json_array(project_id,department_id,fact_key,digest)
-                      ORDER BY project_id,department_id,fact_key) FROM forgotten_facts))",
+                      WHERE j.job_id IN (SELECT source_job FROM department_memory))),
+          'forgotten',json((SELECT json_group_array(json_array(project_id,department_id,fact_key,digest)
+                      ORDER BY project_id,department_id,fact_key) FROM forgotten_facts)))",
         [],|r|r.get(0)
     ).map_err(err)
 }

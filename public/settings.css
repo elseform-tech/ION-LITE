@@ -36,6 +36,9 @@ dialog:has(#preferences) > header { margin:0; padding:13px 15px 13px 18px; borde
 #server .server-info span:before { content:''; display:inline-block; border-radius:50%; width:7px; height:7px; margin:0 6px 1px 0; background:currentColor }
 #server .option { min-height:40px; font-size:14px; gap:12px }
 #server .option .icon { color:var(--secondary) }
+#prefs-updates small, #prefs-updates p { color:var(--secondary); font-size:13px; font-weight:400; letter-spacing:0 }
+#prefs-updates .option { gap:10px; font-size:14px }
+#prefs-updates .option:not(:disabled) .icon { color:var(--link) }
 @media(max-width:700px) {
   #preferences { display:block; min-height:0 }
   #preferences nav { display:flex; border:0; padding:6px }

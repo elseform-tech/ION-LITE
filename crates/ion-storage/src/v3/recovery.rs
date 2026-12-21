@@ -607,7 +607,7 @@ fn restored_seal(
     }
     for &table in TABLES {
         let stmt = db.prepare(&format!("SELECT * FROM {table}")).map_err(err)?;
-        let columns = stmt.column_names().join(",");
+        let columns = stmt.column_names().collect::<Vec<_>>().join(",");
         let mut query = db
             .prepare(&format!(
                 "SELECT json_array({columns}) FROM (SELECT * FROM {table} ORDER BY 1,2,3)"

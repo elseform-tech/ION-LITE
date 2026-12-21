@@ -646,3 +646,17 @@ Without `ION_RECOVERY_APP`, the debug host restores and edits the fixture. With 
 For an unknown dispatch outcome, inspect Activity and the workspace before any recovery attempt. [Dispatch](../src-tauri/src/team.rs) caches full replies in memory and saves only a success flag as the result. Do not replay a prompt to recover a missing reply.
 
 To reopen the reference, use the [external Electron launch](#compare-with-electron) and the original disposable Electron profile. Keep the apps closed while switching. The alpha has no production reverse export. Reopening the older profile cannot restore workspace edits or subsequent Tauri history.
+
+## Desktop updates from v0.2.0
+
+Open **Settings → Updates** to see the running version. **Check for updates** requests the latest GitHub release manifest over HTTPS. No check runs at startup. Choose **Install** and confirm the native prompt. Finish active tasks and save replies first. Quit and reopen after installation. Linux may ask for permission to install the Debian package. With an older build, install v0.2.0 manually once.
+
+Full and Slim on Apple silicon and Full on Linux x86-64 each select their own package. Debug, Lab and Recovery builds cannot update into the standard app. The updater verifies the package and its signed version against the bundled public key. The update signature is separate from Apple Developer ID and notarization.
+
+### Publishing the next version
+
+1. Increment the same three-part version in package.json, package-lock.json, src-tauri/Cargo.toml, Cargo.lock and src-tauri/tauri.conf.json. Preserve the updater public key. Run desktop CI and inspect both package tests for this exact revision.
+2. Stage the tested Debian file and two macOS archives in an empty private directory. Use one top-level `Ion Lite.app` per tar.gz. Preserve executable modes and verify each extracted app. Follow the [distribution checks](refactoring/ci.md#protect-and-promote-releases).
+3. Name the files `ion-lite-VERSION-darwin-aarch64.app.tar.gz`, `ion-lite-VERSION-darwin-aarch64-slim.app.tar.gz` and `ion-lite-VERSION-linux-x86_64.deb`. Substitute the version without a leading v.
+4. Set `TAURI_SIGNING_PRIVATE_KEY_PATH` to the protected release key outside the checkout, keep the matching .pub next to it, and provide `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` through the signing environment. Run `node tools/release.mjs /absolute/staging/directory`. Keep the private key and its backup outside release assets, logs and source control.
+5. Attach the complete staged set, including latest.json, SHA256SUMS and signatures, to a draft GitHub release tagged `vVERSION` at the tested revision. Verify the downloads and publish it as Latest. Check the previous client against the live manifest. Test the updated app with a disposable profile. Never reuse a version number.

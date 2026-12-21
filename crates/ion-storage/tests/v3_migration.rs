@@ -85,7 +85,7 @@ fn expect_rows(db: &Connection, kind: &str, tables: &[(&str, &str)]) {
                 .unwrap()
                 .unwrap_or_else(|| panic!("missing {table} row"));
             let mut actual = json!({});
-            for (i, col) in row.as_ref().column_names().into_iter().enumerate() {
+            for (i, col) in row.as_ref().column_names().enumerate() {
                 actual[col] = match row.get_ref(i).unwrap() {
                     ValueRef::Null => Value::Null,
                     ValueRef::Integer(n) => json!(n),

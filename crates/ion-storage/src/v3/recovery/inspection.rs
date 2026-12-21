@@ -53,8 +53,8 @@ fn context(db: &Connection, operation: &str) -> Result<Value> {
         'project',p.project_id,'workspace',p.workspace_path,'epoch',admission_epoch,
         'generation',generation_id,'revision',revision,'lineage',profile_id,
         'logical',logical_id,'operation',operation_id,'ended',o.ended_at,
-        'jobs',(SELECT json_group_array(json_array(job_id,seq,actor_key,status,kind,access,integration) ORDER BY seq)
-           FROM jobs WHERE turn_id=o.turn_id AND dispatch_id=o.operation_id))
+        'jobs',json((SELECT json_group_array(json_array(job_id,seq,actor_key,status,kind,access,integration) ORDER BY seq)
+           FROM jobs WHERE turn_id=o.turn_id AND dispatch_id=o.operation_id)))
       FROM operations o JOIN turns t USING(task_id,turn_id) JOIN tasks USING(task_id)
       JOIN projects p USING(project_id) CROSS JOIN profile
       WHERE operation_id=? AND o.state='unknown' AND result IS NULL

@@ -7,6 +7,7 @@ declare global {
   interface Window {
     __TAURI__: {core:Core}
     ionDesktop: { post:(route:string,data:unknown)=>Promise<unknown>, state:(etag?:string)=>Promise<Response>,
+      release:(check:boolean,installVersion?:string)=>Promise<unknown>,
       subscribe:(refresh:()=>Promise<void>)=>void, media:(project:string,file:string)=>string,
       dictate?:(receive:(event:DictationEvent)=>void)=>Promise<void>,
       keepDictating?:()=>Promise<void>,
@@ -19,6 +20,7 @@ function call<T>(cmd:string, args:Record<string,unknown>) {
   return invoke<T>(cmd, args).catch((reason: unknown)=>{throw new Error(String(reason))})
 }
 window.ionDesktop = {
+  release: (check,installVersion) => call('release',{check,installVersion}),
   post: (route,data) => call('update',{route:'/api/'+route, data}),
   async state(etag){
     const value = await call<Snapshot|null>('snapshot',{etag:etag??null})

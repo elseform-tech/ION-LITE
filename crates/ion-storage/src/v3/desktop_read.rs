@@ -48,9 +48,9 @@ fn jobs(db: &Connection, turn: &str) -> Result<Vec<Value>, String> {
         'text','','report',j.report,'error',j.error_code,'reviewSummary',j.review_summary,
         'reviewState',nullif(j.review_state,'none'),'integration',nullif(j.integration,'none'),
         'queuedAt',j.queued_at,'startedAt',j.started_at,'endedAt',j.ended_at,
-        'dependsOn',(SELECT json_group_array(p.actor_key ORDER BY p.seq)
+        'dependsOn',json((SELECT json_group_array(p.actor_key ORDER BY p.seq)
             FROM job_dependencies d JOIN jobs p ON d.prerequisite_id=p.job_id
-            WHERE d.turn_id=j.turn_id AND d.job_id=j.job_id))
+            WHERE d.turn_id=j.turn_id AND d.job_id=j.job_id)))
         FROM jobs j LEFT JOIN operations o ON j.dispatch_id=o.operation_id
         WHERE j.turn_id=? ORDER BY j.seq", [turn])?;
     for j in &mut list {

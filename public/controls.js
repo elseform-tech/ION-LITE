@@ -102,6 +102,7 @@ export function connect(post, modal, refresh, currentProject, sync, reveal, esc)
     const owner = currentProject()
     const sections = [['look','Appearance',sun],['team','Team limits',teamIcon],['server','Codex',icons.cpu]]
     if (owner?.departmentMemory?.v5) sections.splice(2,0,['memory','Memory',icons['file-description']])
+    if (window.ionDesktop.release) sections.push(['updates','Updates',icons.download])
     if (owner?.recovery) sections.splice(1)
     modal('Settings', `<div id="preferences">
       <nav aria-label="Settings">${sections.map(([key,label,icon])=>`<button data-settings="${key}" aria-controls="prefs-${key}">${icon}${label}</button>`).join('')}</nav>
@@ -114,6 +115,7 @@ export function connect(post, modal, refresh, currentProject, sync, reveal, esc)
       <section id="prefs-team" aria-label="Team limits" hidden></section>
       <section id="prefs-memory" aria-label="Memory" hidden></section>
       <section id="prefs-server" aria-label="Codex" hidden><h3>Codex connection</h3><div id="server"></div></section>
+      <section id="prefs-updates" aria-label="Updates" hidden></section>
     </div>`)
     const prefs = document.getElementById('preferences')
     settingsTabs(prefs,initial,owner,post,esc)
@@ -203,9 +205,47 @@ function settingsTabs(prefs,initial,owner,post,esc) {
       document.getElementById(button.getAttribute('aria-controls')).hidden = button !== tab
     }
     if (!memory.hidden && !memory.childElementCount) loadMemory(memory,owner,post,esc)
+    if (tab.dataset.settings==='updates') showUpdates(prefs.querySelector('#prefs-updates'))
   }
   for (const tab of tabs) tab.onclick = () => activate(tab)
   activate([...tabs].find(tab=>tab.dataset.settings === initial) || tabs[0])
+}
+
+function showUpdates(panel) {
+  if (panel.childElementCount) return
+  panel.innerHTML = `<h3>ION-Lite <small></small></h3>${landscape()}
+    <button class="option" disabled>${icons.refresh}<span>Check for updates</span></button>
+    <p role="status"></p>`
+  const action = panel.querySelector('button')
+  const status = panel.querySelector('[role=status]')
+  let version
+  async function refresh(check) {
+    action.disabled = true
+    status.textContent = version ? 'Updating…' : check ? 'Checking GitHub…' : ''
+    try {
+      const release = await window.ionDesktop.release(check,version)
+      panel.querySelector('small').textContent = 'v'+release.version
+      version = release.available
+      if (release.installed) {
+        action.hidden = true
+        status.textContent = 'Reopen ION-Lite to use v'+release.installed+'.'
+        return
+      }
+      if (!release.enabled) {
+        action.hidden = true
+        status.textContent = 'Updates are unavailable for this build.'
+        return
+      }
+      status.textContent = check && !version ? 'You’re up to date.' : ''
+    } catch (error) {
+      version = undefined
+      status.textContent = error.message
+    }
+    action.querySelector('span').textContent = version ? 'Install v'+version : 'Check for updates'
+    action.disabled = false
+  }
+  action.onclick = () => refresh(true)
+  refresh(false)
 }
 
 export function loadMemory(memory,owner,post,esc,department='') {

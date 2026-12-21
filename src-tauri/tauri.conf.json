@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Ion Lite",
-  "version": "0.2.0-alpha.4",
+  "version": "0.2.0",
   "identifier": "app.ionlite.desktop",
   "build": {
     "frontendDist": "../ui/dist",
@@ -20,6 +20,13 @@
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: ion-media:; media-src ion-media:; style-src 'self' 'unsafe-inline'; frame-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'",
       "capabilities": [{"identifier":"desktop","windows":["main"],"permissions":["core:window:allow-start-dragging"]}]
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdFNjNBODQ3Mzc3NjgxM0YKUldRL2dYWTNSNmhqZnBucFlkS2VnYktGbHpyR09iUURKSkkxQU1iU1h0ck1TTG1BTnVuRWtENVkK",
+      "endpoints": ["https://github.com/elseform-tech/ION-LITE/releases/latest/download/latest.json"],
+      "requireSignedVersion": true
     }
   },
   "bundle": {

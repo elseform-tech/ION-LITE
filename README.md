@@ -6,6 +6,12 @@ ION-Lite is a local-first desktop app for coordinating a project’s Chief, work
 
 **Storage status.** The default desktop and release builds use six-table SQLite v2. Debug builds can run the [13-table v3 design](docs/refactoring/data-model.md) on a fresh disposable profile or [rehearse migration from a frozen synthetic source](docs/desktop-development.md#rehearse-a-migrated-v3-desktop). The [v3 overview](docs/desktop-development.md#v3-history-paging) initially shows up to 50 active and 50 archived chats per project. Opening a chat loads its newest 10 turns and their jobs, with earlier turns available on demand. Activity stays collapsed until opened and pages in groups of 100. Search includes unloaded chats. The [offline rollback rehearsals](docs/desktop-development.md#offline-rollback-rehearsal) verify compatible metadata edits with the archived Electron and v2 readers. The [v3 recovery rehearsal](docs/desktop-development.md#debug-snapshot-recovery-rehearsal) reconciles later deletions before showing history and tests chat metadata edits after primary database loss. Neither mode switches your default profile or provides production restore or automatic downgrade. See [storage checks](docs/desktop-development.md#check-v3-staging) and [the 16 open gates](docs/refactoring/progress.md#database-readiness). The standalone Ion CLI remains deferred.
 
+## Install and update
+
+Get the [latest release](https://github.com/elseform-tech/ION-LITE/releases/latest) for Apple silicon or Linux x86-64. Full includes Codex. Slim for macOS uses your existing Codex CLI. The v0.2.0 macOS packages use ad hoc signing and are unnotarized. macOS may block them.
+
+From v0.2.0, open **Settings → Updates → Check for updates**. Confirm installation, then quit and reopen. Older builds need a manual install first. [Update and release details](docs/desktop-development.md#desktop-updates-from-v020)
+
 ## Working with departments
 
 Choose a department from the `@` picker to request one representative, or select **Include everyone** beside its chip to require each member. Open **Team** to see assignment counts and dependencies, then select a task to read its report. [Team guide](docs/refactoring/ui-ux.md#calling-an-ion-or-a-department)

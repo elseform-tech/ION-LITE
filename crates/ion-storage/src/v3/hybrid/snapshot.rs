@@ -106,6 +106,7 @@ fn digest(db: &Connection, witness: Option<(&Connection, &str)>) -> Result<Strin
             .prepare(&format!("SELECT * FROM {table}"))
             .map_err(err)?
             .column_names()
+            .collect::<Vec<_>>()
             .join(",");
         let mut stmt = db
             .prepare(&format!(

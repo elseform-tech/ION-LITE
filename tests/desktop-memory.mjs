@@ -396,8 +396,31 @@ async function skip(){
   assert.equal(await evaluate("q('#skip-memory').checked"),false)
   await escape()
 }
+async function updates(){
+  await evaluate(`window.calls=[]
+    window.ionDesktop.release=async(check,install)=>{
+      calls.push([check,install])
+      if(calls.length===2) throw Error('Offline')
+      return {version:'0.2.0', enabled:true, available:check?'0.2.1':null,installed:install}
+    }`)
+  await key(',',188,2)
+  await wait("q('#dialog[open] [data-settings=updates]')")
+  await tabTo('[data-settings=updates]')
+  await space()
+  await wait("q('#prefs-updates small')?.textContent==='v0.2.0'")
+  await tabTo('#prefs-updates button')
+  await space()
+  await wait("q('#prefs-updates p').textContent==='Offline'")
+  await evaluate("q('#prefs-updates button').click()")
+  await wait("q('#prefs-updates span').textContent==='Install v0.2.1'")
+  await evaluate("q('#prefs-updates button').click()")
+  await wait("q('#prefs-updates p').textContent.includes('Reopen')")
+  assert.deepEqual(await evaluate('calls'),[[false,null],[true,null],[true,null],[true,'0.2.1']])
+  await escape()
+}
 try {
   await start()
+  await updates()
   await busy()
   await changedAccount()
   await sources()
