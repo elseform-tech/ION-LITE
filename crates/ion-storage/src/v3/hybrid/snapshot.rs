@@ -94,7 +94,7 @@ fn inspect(path: &Path) -> Result<Value> {
 
 // Stream the four converted inventories, including forgotten values and scope keys.
 // Only the digest is stored outside SQLite.
-fn digest(db: &Connection) -> Result<String> {
+fn digest(db: &Connection, witness: Option<(&Connection, &str)>) -> Result<String> {
     let mut hash = Sha256::new();
     for table in [
         "memory_settings",
@@ -118,14 +118,38 @@ fn digest(db: &Connection) -> Result<String> {
             hash.update(row.get::<_, String>(0).map_err(err)?);
         }
     }
+    if let Some((side, schema)) = witness {
+        hash_policies(&mut hash, side, schema)?;
+    }
     Ok(format!("sha256:{:x}", hash.finalize()))
+}
+
+// Empty policy tables contribute no bytes, preserving legacy and migration digests.
+fn hash_policies(hash: &mut Sha256, db: &Connection, schema: &str) -> Result<()> {
+    for (name, columns, key) in [
+        (
+            "account_policy",
+            "scope_key,mode,learn_files,learn_feedback,share_project,policy_revision,use_open",
+            "scope_key",
+        ),
+        ("project_exclusions", "project_id", "project_id"),
+    ] {
+        let sql = format!("SELECT json_array({columns}) FROM {schema}.{name} ORDER BY {key}");
+        let mut stmt = db.prepare(&sql).map_err(err)?;
+        let mut rows = stmt.query([]).map_err(err)?;
+        while let Some(row) = rows.next().map_err(err)? {
+            hash.update(name);
+            hash.update(row.get::<_, String>(0).map_err(err)?);
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn seal(dir: &Path, db: &Connection, mut receipt: Value) -> Result<()> {
     if source::file_digest(&dir.join(BACKUP))? != receipt["backup"] {
         return Err("Backup changed during migration".into());
     }
-    receipt["inventory"] = digest(db)?.into();
+    receipt["inventory"] = digest(db, None)?.into();
     let mut marker = private_file(&dir.join(PENDING), true)?;
     marker
         .write_all(receipt.to_string().as_bytes())
@@ -168,6 +192,18 @@ const HEAD_SQL: &str = "CREATE TABLE learning_head(
     singleton INTEGER PRIMARY KEY CHECK(singleton=1), seal TEXT NOT NULL,
     revision INTEGER NOT NULL, inventory TEXT NOT NULL) STRICT";
 
+const ACCOUNT_SQL: &str = "CREATE TABLE account_policy(
+    scope_key TEXT PRIMARY KEY CHECK(length(scope_key)=64 AND instr(scope_key,char(0))=0 AND scope_key NOT GLOB '*[^a-fA-F0-9]*'),
+    mode TEXT NOT NULL CHECK(mode IN ('off','saved','auto')),
+    learn_files INTEGER NOT NULL DEFAULT 0 CHECK(learn_files IN (0,1)),
+    learn_feedback INTEGER NOT NULL DEFAULT 0 CHECK(learn_feedback IN (0,1)),
+    share_project INTEGER NOT NULL DEFAULT 0 CHECK(share_project IN (0,1)),
+    policy_revision INTEGER NOT NULL CHECK(policy_revision>0),
+    use_open INTEGER NOT NULL DEFAULT 0 CHECK(use_open IN (0,1)),
+    CHECK((mode='auto') = (learn_files OR learn_feedback)),
+    CHECK(mode<>'off' OR use_open=0)) STRICT";
+const EXCLUSIONS_SQL: &str = "CREATE TABLE project_exclusions(project_id TEXT PRIMARY KEY) STRICT";
+
 fn verify_head(db: &Connection, dir: &Path, receipt: &Value, files: &[String]) -> Result<()> {
     let mut original = inspect(&dir.join(BACKUP))?;
     original["inventory"] = receipt["inventory"].clone();
@@ -176,9 +212,11 @@ fn verify_head(db: &Connection, dir: &Path, receipt: &Value, files: &[String]) -
     }
     let mut expected = original["before"].clone();
     expected[2] = original["after"].clone();
+    let mut witness = None;
     let mut inventory = original["inventory"].clone();
     if files.iter().any(|name| name == HEAD) {
-        let (revision, checksum) = read_head(dir, receipt)?;
+        let (revision, checksum, side) = read_head(dir, receipt)?;
+        witness = side;
         if revision < original["after"].as_i64().ok_or("Missing revision")? {
             return Err("Stale learning witness".into());
         }
@@ -187,13 +225,15 @@ fn verify_head(db: &Connection, dir: &Path, receipt: &Value, files: &[String]) -
     } else if files.iter().any(|name| name == "learning.sqlite3-journal") {
         return Err("Incomplete learning witness".into());
     }
-    if identity(db)? != expected || inventory != digest(db)? {
+    if identity(db)? != expected
+        || inventory != digest(db, witness.as_ref().map(|side| (side, "main")))?
+    {
         return Err("SQLite v5 backup, inventory or revision mismatch".into());
     }
     Ok(())
 }
 
-fn read_head(dir: &Path, receipt: &Value) -> Result<(i64, String)> {
+fn read_head(dir: &Path, receipt: &Value) -> Result<(i64, String, Option<Connection>)> {
     use rusqlite::OpenFlags;
     let db = Connection::open_with_flags(
         dir.join(HEAD),
@@ -202,16 +242,53 @@ fn read_head(dir: &Path, receipt: &Value) -> Result<(i64, String)> {
     .map_err(err)?;
     db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;")
         .map_err(err)?;
-    if source::schema(&db)? != [("learning_head".to_owned(), HEAD_SQL.to_owned())] {
+    let schema = source::schema(&db)?;
+    let head = ("learning_head".to_owned(), HEAD_SQL.to_owned());
+    let legacy = schema == [head.clone()];
+    if !legacy
+        && schema
+            != [
+                ("account_policy".to_owned(), ACCOUNT_SQL.to_owned()),
+                head,
+                ("project_exclusions".to_owned(), EXCLUSIONS_SQL.to_owned()),
+            ]
+    {
         return Err("Invalid learning witness".into());
     }
-    db.query_row(
-        "SELECT revision,inventory FROM learning_head WHERE singleton=1 AND seal=?
+    let (revision, checksum): (i64, String) = db
+        .query_row(
+            "SELECT revision,inventory FROM learning_head WHERE singleton=1 AND seal=?
         AND (SELECT integrity_check FROM pragma_integrity_check)='ok'",
-        [hash(receipt)],
-        |row| row.try_into(),
-    )
-    .map_err(err)
+            [hash(receipt)],
+            |row| row.try_into(),
+        )
+        .map_err(err)?;
+    Ok((revision, checksum, (!legacy).then_some(db)))
+}
+
+fn upgrade_witness(db: &Connection) -> Result<()> {
+    let tx = db.unchecked_transaction().map_err(err)?;
+    let legacy: bool = tx
+        .query_row(
+            "SELECT count(*)=1 FROM learning.sqlite_schema WHERE sql IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(err)?;
+    if legacy {
+        for sql in [ACCOUNT_SQL, EXCLUSIONS_SQL] {
+            tx.execute_batch(&sql.replacen("CREATE TABLE ", "CREATE TABLE learning.", 1))
+                .map_err(err)?;
+        }
+        tx.execute(
+            "INSERT INTO learning.project_exclusions(project_id)
+            SELECT project_id FROM main.memory_settings WHERE mode='off'",
+            [],
+        )
+        .map_err(err)?;
+        checkpoint(&tx)?;
+    }
+    tx.commit().map_err(err)
 }
 
 pub(super) fn attach(db: &Connection) -> Result<()> {
@@ -234,7 +311,8 @@ pub(super) fn attach(db: &Connection) -> Result<()> {
         SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'Learning revision mismatch') END;
         END;").map_err(err)?;
     db.query_row("SELECT 1 FROM learning.learning_head WHERE seal=? AND revision=(SELECT revision FROM main.profile)
-        AND (SELECT journal_mode FROM pragma_journal_mode('learning'))='delete'",[hash(&receipt)],|_|Ok(())).map_err(err)
+        AND (SELECT journal_mode FROM pragma_journal_mode('learning'))='delete'",[hash(&receipt)],|_|Ok(())).map_err(err)?;
+    upgrade_witness(db)
 }
 
 // A crash can leave only an unpublished, disposable file. A published head
@@ -277,7 +355,7 @@ fn create_head(file: &Path, receipt: &Value) -> Result<()> {
 pub(super) fn checkpoint(db: &Connection) -> Result<()> {
     // The offline rehearsal hashes the full inventory on memory changes only.
     if db.execute("UPDATE learning.learning_head SET inventory=? WHERE revision=(SELECT revision FROM profile)",
-        [digest(db)?]).map_err(err)?!=1 {
+        [digest(db, Some((db, "learning")))?]).map_err(err)?!=1 {
         return Err("Missing learning witness".into());
     }
     Ok(())

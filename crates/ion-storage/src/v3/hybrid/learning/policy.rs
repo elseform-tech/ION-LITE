@@ -15,7 +15,15 @@ pub(super) fn change<T>(
 
 // Arm before accepting any policy operation, including Off before a first turn.
 // A pre-existing open flag belongs to a prior unclean session. Leave it paused.
-pub(super) fn arm(db: &mut Connection) -> Result<HashSet<String>> {
+pub(super) fn arm(db: &mut Connection) -> Result<(HashSet<String>, Option<String>)> {
+    let account: Option<String> = db
+        .query_row(
+            "SELECT scope_key FROM learning.account_policy WHERE mode<>'off' AND use_open=0",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?;
     let ready = db
         .prepare("SELECT project_id FROM memory_settings WHERE mode<>'off' AND use_open=0")
         .map_err(err)?
@@ -23,8 +31,13 @@ pub(super) fn arm(db: &mut Connection) -> Result<HashSet<String>> {
         .map_err(err)?
         .collect::<rusqlite::Result<HashSet<String>>>()
         .map_err(err)?;
-    if !ready.is_empty() {
+    if !ready.is_empty() || account.is_some() {
         change(db, |tx| {
+            tx.execute(
+                "UPDATE learning.account_policy SET use_open=1 WHERE mode<>'off' AND use_open=0",
+                [],
+            )
+            .map_err(err)?;
             tx.execute(
                 "UPDATE memory_settings SET use_open=1 WHERE mode<>'off' AND use_open=0",
                 [],
@@ -33,7 +46,7 @@ pub(super) fn arm(db: &mut Connection) -> Result<HashSet<String>> {
             Ok(())
         })?;
     }
-    Ok(ready)
+    Ok((ready, account))
 }
 
 impl Session {
@@ -124,10 +137,17 @@ impl Session {
     /// Only call during shutdown, after stopping new desktop requests.
     pub fn mark_clean(&mut self) -> Result<()> {
         self.armed.retain(|p| !self.blocked.contains(p));
-        if self.armed.is_empty() {
+        if self.armed.is_empty() && self.account.is_none() {
             return Ok(());
         }
         change(&mut self.profile.db, |tx| {
+            if let Some(scope) = &self.account {
+                tx.execute(
+                    "UPDATE learning.account_policy SET use_open=0 WHERE scope_key=?",
+                    [scope],
+                )
+                .map_err(err)?;
+            }
             for project in &self.armed {
                 tx.execute(
                     "UPDATE memory_settings SET use_open=0 WHERE project_id=?",
@@ -138,6 +158,7 @@ impl Session {
             Ok(())
         })?;
         self.armed.clear();
+        self.account = None;
         Ok(())
     }
 }

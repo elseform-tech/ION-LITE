@@ -191,8 +191,9 @@ fn failed_busy_off_blocks_the_admitted_chat_before_retry() -> Result<(), String>
 }
 
 #[test]
-fn same_named_projects_keep_independent_modes_notes_and_opt_out() -> Result<(), String> {
+fn future_projects_inherit_and_keep_notes_and_exclusions_after_restart() -> Result<(), String> {
     let (lab, state, first) = setup()?;
+    enable(&state, &first)?;
     let other = lab.0.join("other/workspace");
     fs::create_dir_all(&other).unwrap();
     let second = state
@@ -200,7 +201,6 @@ fn same_named_projects_keep_independent_modes_notes_and_opt_out() -> Result<(), 
         .unwrap()
         .command("/api/project", &json!({"cwd":other}))?;
     assert_ne!(first, second);
-    enable(&state, &first)?;
     let saved = memory::manage(
         &state,
         &json!({"project":first,"text":"First project only"}),
@@ -211,13 +211,8 @@ fn same_named_projects_keep_independent_modes_notes_and_opt_out() -> Result<(), 
     assert_eq!(read(&first)?["busy"], true);
     let pristine = read(&second)?;
     assert_eq!(pristine["busy"], false);
-    assert_eq!(pristine["mode"], "off");
+    assert_eq!(pristine["mode"], "auto");
     assert_eq!(pristine["entries"], json!([]));
-    let enabled = memory::manage(
-        &state,
-        &json!({"project":second,"mode":"saved","policyRevision":pristine["policyRevision"],"share":true}),
-    )?;
-    assert_eq!(enabled["mode"], "saved");
     assert!(
         memory::manage(
             &state,
@@ -228,10 +223,34 @@ fn same_named_projects_keep_independent_modes_notes_and_opt_out() -> Result<(), 
     let retained = read(&first)?;
     assert_eq!(retained["mode"], "auto");
     assert_eq!(&retained["entries"][0], entry);
-    memory::manage(&state, &json!({"project":first,"mode":"off"}))?;
-    assert_eq!(read(&second)?["mode"], "saved");
-    assert_eq!(read(&first)?["entries"], saved["entries"]);
+    let excluded = memory::manage(&state, &json!({"project":first,"exclude":true}))?;
+    assert_eq!(excluded["excluded"], true);
+    assert_eq!(read(&second)?["mode"], "auto");
     active.finish(Err("Test complete".into()));
+    drop(active);
+    memory::manage(&state, &json!({"project":first,"mode":"off"}))?;
+    assert_eq!(read(&second)?["mode"], "off");
+    enable(&state, &second)?;
+    let state = reopen(&lab, state)?;
+    let read = |project: &Value| memory::manage(&state, &json!({"read":true,"project":project}));
+    let restored = read(&first)?;
+    assert_eq!(restored["excluded"], true);
+    assert_eq!(restored["entries"], saved["entries"]);
+    assert_eq!(read(&second)?["paused"], false);
+    assert!(memory::manage(&state, &json!({"project":first,"text":"blocked"})).is_err());
+    assert!(
+        memory::manage(
+            &state,
+            &json!({"project":first,"exclude":false,"policyRevision":excluded["policyRevision"]})
+        )
+        .is_err()
+    );
+    memory::manage(
+        &state,
+        &json!({"project":first,"exclude":false,"policyRevision":restored["policyRevision"]}),
+    )?;
+    memory::manage(&state, &json!({"project":first,"text":"allowed"}))?;
+    assert_eq!(read(&second)?["entries"], json!([]));
     Ok(())
 }
 
@@ -272,4 +291,45 @@ fn desktop_preview_rechecks_department_and_revision_before_sharing() -> Result<(
     let shared = memory::manage(&state, &json!({"project":p,"read":true}))?;
     assert_eq!(shared["entries"][0]["text"], "First note");
     Ok(())
+}
+
+#[test]
+fn settings_omit_note_bodies_and_recheck_the_account_on_confirmation() -> Result<(), String> {
+    let (_lab, state, p) = setup()?;
+    enable(&state, &p)?;
+    memory::manage(&state, &json!({"project":p,"text":"Local only"}))?;
+    let read = || memory::manage(&state, &json!({"project":p,"preferences":true,"read":true}));
+    let prefs = read()?;
+    assert!(prefs.get("entries").is_none() && prefs.get("undoRevision").is_none());
+    let switch = |name: &str| {
+        state.lock().unwrap().connection["args"][3] = json!(AGENT.replace("local@example", name))
+    };
+    switch("second@example");
+    assert_eq!(read()?["paused"], true);
+    let mut save = json!({"project":p,"preferences":true,"mode":"saved","share":true,"policyRevision":prefs["policyRevision"]});
+    let token = memory::manage(&state, &save)?["confirmScope"].clone();
+    assert!(token.is_string());
+    save["confirmScope"] = token.clone();
+    switch("third@example");
+    let new_token = memory::manage(&state, &save)?["confirmScope"].clone();
+    assert!(new_token.is_string() && token != new_token);
+    assert_eq!(read()?["paused"], true);
+    save["confirmScope"] = new_token;
+    let confirmed = memory::manage(&state, &save)?;
+    assert_eq!(confirmed["paused"], false);
+    assert_eq!(confirmed["mode"], "saved");
+    assert!(confirmed.get("entries").is_none());
+    Ok(())
+}
+
+fn reopen(lab: &Lab, state: Shared) -> Result<Shared, String> {
+    let (connection, account) = {
+        let mut d = state.lock().unwrap();
+        d.session()?.mark_clean()?;
+        (d.connection.clone(), d.memory_account.clone())
+    };
+    drop(state);
+    let mut desktop = Desktop::hybrid(&lab.0.join("profile"), connection, "1")?;
+    desktop.memory_account = account;
+    Ok(Arc::new(Mutex::new(desktop)))
 }

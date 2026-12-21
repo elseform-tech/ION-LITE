@@ -6,9 +6,11 @@
 
 ## 1. What the user controls
 
-The settings panel names the current project. Hover over the name to check the folder. Switching projects closes the panel and clears the note view. Its mode applies to Chief and every department in that project. Changing projects never transfers consent. **Off** is the default. Selecting it stops memory use immediately without a confirmation or a Save step. Local review and deletion remain available.
+In the local v5 debug Lab, **Settings → Memory** configures one verified account across current and future projects. The preferences request reads no notes. **Off** is the default and takes effect immediately without Save. **Exclude this project** keeps a project out when account memory is enabled again. An upgrade preserves earlier project choices, including explicit opt-outs, until the user changes them. There is no cloud sync.
 
-| Project mode | Send eligible notes | Learn from new work | Local controls |
+Open **Memory** from the floating Ion menu to review the active project in a side panel like Team. Select **Project** or a permanent department shortcut. Team can open a department directly. Each view loads one audience in one project. Local review and Forget remain available while Off.
+
+| Account mode | Send eligible notes | Learn from new work | Local controls |
 | --- | --- | --- | --- |
 | Off | Never | Never | Review and Forget |
 | Saved notes only | Yes | Never | Add, edit, pin, share and forget |
@@ -46,7 +48,7 @@ config:
     padding: 8
 ---
 flowchart TD
-    UI[Settings and task access] --> Host[Rust policy checks]
+    UI[Account and task policy] --> Host[Rust policy checks]
     Turn[Accepted native turn] --> Host
     Host -->|Eligible reads| Select[Bounded selection]
     Project[(Project notes)] --> Select
@@ -194,7 +196,7 @@ These phases apply only to hybrid memory. They do not renumber the desktop rebui
 | **3 · Learning** | Implemented scoped automatic learning and evidence validation in the offline Lab. | Source controls, provenance, skip, hostile text and no historic mining tested. |
 | **4 · Promotion and conflicts** | Implemented verified promotion, exact previews, precedence, Undo and scoped suppression in the offline Lab. | No disclosure from repetition. Conflicts, concurrent updates, Undo and Forget survive restart tests. |
 | **5 · Retrieval** | Implemented bounded selection and fresh, account-bound ACP handoff in the debug Lab. | Captured outbound payloads prove isolation, revocation and budgets under load. |
-| **6 · Settings** | Implemented compact desktop settings, local note actions, one-request Skip and immediate Off in the debug Lab. | Keyboard, accessibility tree, busy Off, failed save, account change and narrow layout checked. Spoken screen reader checks remain open. |
+| **6 · Settings** | Implemented account-wide settings, project exclusions, a separate Memory side panel, one-request Skip and immediate Off in the debug Lab. | Keyboard, accessibility tree, busy Off, failed save, account change and narrow layout checked. Spoken screen reader checks remain open. |
 | **7 · Qualification** | QA, Security and DevOps run [offline, scheduled and live gates](ci.md#proposed-hybrid-memory-qualification). | Evidence for both desktop platforms, migration, real fresh chats, negative controls and performance is recorded. |
 
-Phase 5 verifies outbound requests using a scripted peer. The explicit desktop Lab adds Settings and Task access. Spoken screen reader and live provider qualification remain open. Enable automatic use only when the storage, revocation, conflict and delivery gates pass together. Do not infer completion from a green v4 workflow.
+Phase 5 verifies outbound requests using a scripted peer. The desktop Lab adds account controls, scoped note review and Task access. Live provider, spoken VoiceOver and Linux desktop qualification remain open. Enable automatic use only when the storage, revocation, conflict and delivery gates pass together. Do not infer completion from a green v4 workflow.

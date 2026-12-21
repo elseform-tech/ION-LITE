@@ -101,9 +101,9 @@ pub struct Desktop {
     #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
     pub memory_account: Option<String>,
     #[cfg(debug_assertions)]
-    pub consent_epoch: HashMap<String, String>,
+    pub consent_epoch: String,
     #[cfg(debug_assertions)]
-    pub failed_off: HashSet<String>,
+    pub failed_off: bool,
     pub models: Value,
     pub home: PathBuf,
     pub failure: Option<String>,
@@ -294,9 +294,9 @@ impl Desktop {
             #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
             memory_account: None,
             #[cfg(debug_assertions)]
-            consent_epoch: HashMap::new(),
+            consent_epoch: id(),
             #[cfg(debug_assertions)]
-            failed_off: HashSet::new(),
+            failed_off: false,
             models: json!([]),
             home: home.into(),
             failure: None,

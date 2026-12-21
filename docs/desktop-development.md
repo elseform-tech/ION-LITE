@@ -188,6 +188,7 @@ npm run prepare:desktop
 node tests/desktop-memory.mjs
 cargo test --locked --offline -p ion-lite hybrid::desktop_tests
 cargo test --locked --offline -p ion-storage --lib hybrid::learning::dashboard
+cargo test --locked --offline -p ion-storage --lib hybrid::learning::account_tests
 ```
 
 For manual checks, point `ION_ACP_EXECUTABLE` at a trusted test adapter supporting account status. Without an override the app uses the configured provider and can send real prompts. This example creates a new disposable profile and a separate workspace.
@@ -199,7 +200,11 @@ mkdir "$lab/Orchard"
 ION_HOME="$lab/profile" ION_V3_SANDBOX=1 ION_V5_SANDBOX=upgrade target/debug/ion-lite --project="$lab/Orchard"
 ```
 
-Use `ION_V5_SANDBOX=1` on later launches to require an existing v5 database. The debug path refuses migration sources and recovery profiles. Open **Settings → Memory**. Select **Automatic**, opt into **Decisions & feedback** and **Share project memory**, then save. Use a synthetic decision, verify its source in Notes, and compare a new chat with **Task access → Skip memory for this request** and **Off**. Check actual outbound blocks separately from answer text.
+Use `ION_V5_SANDBOX=1` on later launches to require an existing v5 database. The debug path refuses migration sources and recovery profiles. In **Settings → Memory**, check that **Off** is the default and the preferences request reads no notes. Select **Automatic**, opt into **Decisions & feedback** and **Share project memory**, then save. This choice applies to current and future projects for the verified account in this local profile. No cloud sync occurs.
+
+Send a synthetic decision through the scripted peer. Open **Memory** in the floating Ion menu. In the side panel, check **Project** and the permanent department shortcuts separately. Open a department directly from Team. Check the source, then compare actual outbound blocks in a fresh chat, with **Task access → Skip memory for this request**, and after selecting **Off**. Answer text alone cannot establish recall.
+
+Re-enable account memory and add another disposable project. Check that it inherits the enabled account policy without inheriting notes. Turn on **Exclude this project**, cycle account memory Off and On and reopen. Check that the exclusion persists and that removing it does not restore an earlier exclusion on restart. The [test matrix](refactoring/testing.md#phase-6-desktop-controls) distinguishes this rehearsal from live provider, spoken VoiceOver and Linux desktop qualification.
 
 ### V3 history paging
 

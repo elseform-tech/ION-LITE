@@ -12,6 +12,17 @@ impl Desktop {
     fn editing_blocked(&self, project: &str) -> bool {
         self.runs.contains_key(project) || self.has_unsaved_reply() || self.failure.is_some()
     }
+    fn check_consent(&self, pid: &str, connection: &Value, epoch: &str) -> Result<(), String> {
+        self.project(pid)?;
+        if self.editing_blocked(pid)
+            || *connection != self.connection
+            || epoch != self.consent_epoch
+        {
+            return Err("Memory or connection changed. Review settings again.".into());
+        }
+        Ok(())
+    }
+
     pub fn session(&mut self) -> Result<&mut Session, String> {
         let Database::V3(Lab::Hybrid(s)) = &mut self.store else {
             return Err("Expected a v5 Lab".into());
@@ -26,20 +37,27 @@ fn department(data: &Value) -> Option<&str> {
 fn view(d: &mut Desktop, data: &Value) -> Reply {
     let project = text(&data["project"]);
     let key = d.scope();
-    let offset = data["offset"].as_u64().unwrap_or_default() as usize;
-    let mut result = d.session()?.dashboard_filtered(
-        project,
-        &key,
-        department(data),
-        offset,
-        now() as i64,
-        if data["read"] == true {
-            data
-        } else {
-            &Value::Null
-        },
-    )?;
-    result["offFailed"] = json!(d.failed_off.contains(project));
+    d.session()?.inherit(project, &key)?;
+    let mut result = if data["preferences"] == true {
+        d.session()?.preferences(project, &key)?
+    } else {
+        let offset = data["offset"].as_u64().unwrap_or_default() as usize;
+        let mut result = d.session()?.dashboard_filtered(
+            project,
+            &key,
+            department(data),
+            offset,
+            now() as i64,
+            if data["read"] == true {
+                data
+            } else {
+                &Value::Null
+            },
+        )?;
+        d.session()?.account_view(project, &key, &mut result)?;
+        result
+    };
+    result["offFailed"] = json!(d.failed_off);
     result["busy"] = json!(d.editing_blocked(project));
     result["destination"] = if d.connection["codexPath"].is_string() {
         json!("Codex")
@@ -60,9 +78,7 @@ fn token(fields: Value) -> String {
 fn enable(d: &mut Desktop, data: &Value, account: String) -> Reply {
     let pid = text(&data["project"]);
     let destination = scope(&d.connection, &account);
-    let status = d
-        .session()?
-        .dashboard(pid, &destination, None, 0, now() as i64)?;
+    let status = d.session()?.preferences(pid, &destination)?;
     if data["policyRevision"] != status["policyRevision"] {
         return Err("Memory settings changed. Reopen Memory.".into());
     }
@@ -86,20 +102,15 @@ fn enable(d: &mut Desktop, data: &Value, account: String) -> Reply {
             files,
             feedback,
             share,
-            d.consent_epoch.get(pid)
+            d.consent_epoch
         ]));
         if data["confirmScope"] != expected {
             return Ok(json!({"confirmScope":expected}));
         }
     }
-    if changed {
-        d.session()?
-            .confirm_account(pid, &destination, revision, files, feedback, share)?;
-    } else {
-        d.session()?
-            .configure(pid, &destination, files, feedback, share)?;
-    }
-    d.failed_off.remove(pid);
+    d.session()?
+        .set_account(&destination, files, feedback, share, changed)?;
+    d.failed_off = false;
     Ok(Value::Null)
 }
 
@@ -167,21 +178,19 @@ pub fn manage(state: &Shared, data: &Value) -> Reply {
     if data["mode"] == "off" {
         return disable(&mut d, data);
     }
+    if let Some(exclude) = data["exclude"].as_bool() {
+        return exclusion(&mut d, data, exclude);
+    }
     if d.editing_blocked(pid) {
         return Err("Finish active work before editing memory.".into());
     }
     let result = if matches!(text(&data["mode"]), "saved" | "auto") {
         let connection = d.connection.clone();
-        let epoch = d.consent_epoch.get(pid).cloned();
+        let epoch = d.consent_epoch.clone();
         drop(d);
         let account = ion_acp::current_account(&connection)?;
         d = state.lock().unwrap();
-        if d.editing_blocked(pid)
-            || connection != d.connection
-            || epoch.as_ref() != d.consent_epoch.get(pid)
-        {
-            return Err("Memory or connection changed. Review settings again.".into());
-        }
+        d.check_consent(pid, &connection, &epoch)?;
         enable(&mut d, data, account)?
     } else {
         let scope = d.scope();
@@ -194,13 +203,28 @@ pub fn manage(state: &Shared, data: &Value) -> Reply {
     view(&mut d, data)
 }
 
-fn disable(d: &mut Desktop, data: &Value) -> Reply {
+fn exclusion(d: &mut Desktop, data: &Value, exclude: bool) -> Reply {
     let pid = text(&data["project"]);
-    d.consent_epoch.insert(pid.to_owned(), id());
-    d.failed_off.insert(pid.to_owned());
-    let saved = d.session()?.off(pid);
+    if !exclude
+        && (d.editing_blocked(pid)
+            || d.failed_off
+            || data["policyRevision"] != view(d, data)?["policyRevision"])
+    {
+        return Err("Review the current memory settings before including this project.".into());
+    }
+    d.consent_epoch = id();
+    let scope = d.scope();
+    d.session()?.exclude(pid, &scope, exclude)?;
+    d.notify();
+    view(d, data)
+}
+
+fn disable(d: &mut Desktop, data: &Value) -> Reply {
+    d.consent_epoch = id();
+    d.failed_off = true;
+    let saved = d.session()?.account_off();
     d.notify();
     saved?;
-    d.failed_off.remove(pid);
+    d.failed_off = false;
     view(d, data)
 }

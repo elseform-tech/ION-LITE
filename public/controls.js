@@ -98,7 +98,7 @@ const landscape = () => `<div class="vista" aria-hidden="true">
   </svg>${avatar('chief')}</div>`
 
 export function connect(post, modal, refresh, currentProject, sync, reveal, esc) {
-  function show(initial = 'look', department = '') {
+  function show(initial = 'look') {
     const owner = currentProject()
     const sections = [['look','Appearance',sun],['team','Team limits',teamIcon],['server','Codex',icons.cpu]]
     if (owner?.departmentMemory?.v5) sections.splice(2,0,['memory','Memory',icons['file-description']])
@@ -116,7 +116,7 @@ export function connect(post, modal, refresh, currentProject, sync, reveal, esc)
       <section id="prefs-server" aria-label="Codex" hidden><h3>Codex connection</h3><div id="server"></div></section>
     </div>`)
     const prefs = document.getElementById('preferences')
-    settingsTabs(prefs,initial,owner,department,post,esc)
+    settingsTabs(prefs,initial,owner,post,esc)
     teamSettings(prefs,owner,post,sync)
     appearanceSettings(prefs)
     paint()
@@ -194,7 +194,7 @@ export function connect(post, modal, refresh, currentProject, sync, reveal, esc)
   return show
 }
 
-function settingsTabs(prefs,initial,owner,department,post,esc) {
+function settingsTabs(prefs,initial,owner,post,esc) {
   const tabs = prefs.querySelectorAll('[data-settings]')
   const memory = prefs.querySelector('#prefs-memory')
   function activate(tab) {
@@ -202,14 +202,18 @@ function settingsTabs(prefs,initial,owner,department,post,esc) {
       button.setAttribute('aria-pressed',button === tab)
       document.getElementById(button.getAttribute('aria-controls')).hidden = button !== tab
     }
-    if (!memory.hidden && !memory.childElementCount) {
-      memory.innerHTML = '<p role="status">Loading…</p>'
-      import('./hybrid-memory.js').then(({memoryPanel})=>memoryPanel(memory,owner,department,post,esc))
-        .catch(error=>{ memory.textContent = error.message })
-    }
+    if (!memory.hidden && !memory.childElementCount) loadMemory(memory,owner,post,esc)
   }
   for (const tab of tabs) tab.onclick = () => activate(tab)
   activate([...tabs].find(tab=>tab.dataset.settings === initial) || tabs[0])
+}
+
+export function loadMemory(memory,owner,post,esc,department='') {
+  memory.innerHTML = '<p role="status">Loading…</p>'
+  import('./hybrid-memory.js').then(({memoryPanel})=>{
+    if (memory.isConnected) return memoryPanel(memory,owner,department,post,esc)
+  })
+    .catch(error=>{ memory.textContent = error.message })
 }
 
 function appearanceSettings(prefs) {

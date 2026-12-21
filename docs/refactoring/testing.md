@@ -55,7 +55,9 @@ Run the [storage and ACP commands](../desktop-development.md#check-offline-v5). 
 
 #### Phase 6 desktop controls
 
-The desktop tests exercise actual submission and completion with a scripted ACP peer. Verify fresh-chat recall, Skip, failed Off during work, retry, project isolation, stale share previews and independent copies. The separate renderer gate checks keyboard focus, accessible roles, account confirmation, project switching and 660 × 480 layout. Accessibility tree inspection does not verify spoken output.
+The desktop tests use a scripted ACP peer. Verify fresh-chat recall, Skip, failed Off during work, retry, project isolation, stale share previews and independent copies. Check that the preferences request reads no notes. Enable one account policy, open a new project and verify inheritance. Exclude a project, cycle Off and On and check the effective policy and outbound reference blocks separately.
+
+The [account regression tests](../../crates/ion-storage/src/v3/hybrid/learning/account_tests.rs) cover legacy witness upgrade, persistent exclusions, removal without reseeding, interrupted and clean restarts, and rejection of uncheckpointed policy changes. The renderer gate checks keyboard focus, accessible roles, account confirmation, project switching and 660 × 480 layout. Verify that Memory opens beside the workspace, Team opens the selected department directly, and audience shortcuts show only matching notes. Accessibility tree inspection cannot verify spoken output.
 
 See [reproduction steps](../desktop-development.md#check-the-v5-desktop), the [desktop tests](../../src-tauri/src/hybrid/desktop_tests.rs) and [renderer checks](../../tests/desktop-memory.mjs).
 

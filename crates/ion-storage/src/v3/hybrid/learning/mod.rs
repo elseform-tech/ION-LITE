@@ -9,6 +9,9 @@ use super::{
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
 use std::collections::{HashMap, HashSet};
 
+mod account;
+#[cfg(test)]
+mod account_tests;
 mod actions;
 #[cfg(test)]
 mod actions_tests;
@@ -52,6 +55,8 @@ pub struct Session {
     session: String,
     blocked: HashSet<String>,
     armed: HashSet<String>,
+    account: Option<String>,
+    pending_exclusions: HashSet<String>,
     undo: HashMap<String, undo::Undo>,
 }
 
@@ -78,12 +83,14 @@ impl Session {
         let session = db
             .query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))
             .map_err(err)?;
-        let armed = policy::arm(&mut profile.db)?;
+        let (armed, account) = policy::arm(&mut profile.db)?;
         Ok(Self {
             profile,
             session,
             blocked: HashSet::new(),
+            pending_exclusions: HashSet::new(),
             armed,
+            account,
             undo: HashMap::new(),
         })
     }
@@ -102,6 +109,9 @@ impl Session {
         task: Option<&Value>,
         scope: &str,
     ) -> Result<Option<String>> {
+        if task.is_some() && request["skipMemory"] != true {
+            self.inherit(request["project"].as_str().unwrap_or_default(), scope)?;
+        }
         desktop::with_submission(request, task, |i, a| {
             let Some(a) = a else {
                 return Ok(admission::lookup(&self.profile.db, i)?.map(|r| r.task_id));

@@ -26,7 +26,7 @@ The macOS pull request and manual migration jobs in the [desktop workflow](../..
 
 ## Proposed hybrid memory qualification
 
-The desktop workspace tests include schema, conversion, interruption, host refusal, learning, promotion, conflict resolution, Undo, Forget and scripted ACP delivery gates for [hybrid memory](hybrid-memory.md). The desktop workflow also runs the v5 keyboard and accessibility tree gate with synthetic profiles. The existing v4 rehearsal remains the packaged runtime baseline. The broader checks below are planned.
+The desktop workspace tests include schema, conversion, interruption, host refusal, learning, promotion, conflict resolution, Undo, Forget and scripted ACP delivery gates for [hybrid memory](hybrid-memory.md). Require account inheritance, legacy opt-outs, exclusion cycles and witness integrity in the offline suite. The desktop workflow runs the keyboard and accessibility tree gate with synthetic profiles. Check configuration-only preferences, side-panel navigation and project isolation. Qualify live providers, spoken VoiceOver and the Linux desktop separately. The existing v4 rehearsal remains the packaged runtime baseline. The broader checks below are planned.
 
 | Trigger | Required evidence before qualification |
 | --- | --- |

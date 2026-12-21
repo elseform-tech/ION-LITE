@@ -80,8 +80,14 @@ const memory={mode:'auto',files:true,feedback:false,share:false,busy:true,paused
   accountChanged:false,destination:'Offline ACP',verified:true,policyRevision:1,contentRevision:0,
   entries:[],offset:0,total:0,limit:200,nextOffset:null,department:null}
 const other={...project,id:'orchard',name:'Orchard',cwd:'/orchard',tasks:[]}
-const otherMemory={...memory,mode:'off',files:false,busy:false,policyRevision:0}
-const writes=[],turns=[]
+const excluded=new Set()
+function dashboard(id,department){
+  const disabled=excluded.has(id)
+  const note={id:'n',text:department==='d'?'Design only':id==='orchard'?'Orchard only':'Northstar only',origin:'manual',state:'active',updatedAt:10,revision:1}
+  return structuredClone({...memory,excluded:disabled,localMode:disabled?'off':memory.mode,
+    department:department||null,total:1,matched:1,entries:[note]})
+}
+const writes=[],turns=[],requests=[]
 window.ionDesktop={
   state:async()=>Response.json([project,other]),
   subscribe(refresh){window.refresh=refresh;refresh()},
@@ -93,13 +99,17 @@ window.ionDesktop={
       return 'new'
     }
     if(action==='memory'){
-      if(data.project===other.id){
-        if(!data.read)throw Error('Unexpected change to Orchard')
-        return structuredClone(otherMemory)
-      }
-      if(data.project!==project.id)throw Error('Unexpected project')
-      if(data.read)return structuredClone(memory)
+      if(![project.id,other.id].includes(data.project))throw Error('Unexpected project')
+      requests.push([!!q('#dialog[open] #preferences'),data.preferences])
+      if(data.read)return dashboard(data.project,data.viewDepartment)
       writes.push(data)
+      if(typeof data.exclude==='boolean'){
+        if(data.policyRevision!==memory.policyRevision)throw Error('Stale revision')
+        if(data.exclude)excluded.add(data.project)
+        else excluded.delete(data.project)
+        memory.policyRevision++
+        return dashboard(data.project,data.viewDepartment)
+      }
       if(writes.length===1){
         memory.paused=true
         throw Error('Unable to persist')
@@ -107,7 +117,7 @@ window.ionDesktop={
       if(memory.accountChanged&&data.mode!=='off'&&data.confirmScope!=='approved') return {confirmScope:'approved'}
       Object.assign(memory,{mode:data.mode,files:!!data.files,feedback:!!data.feedback,share:!!data.share,
         paused:false,accountChanged:false,policyRevision:memory.policyRevision+1})
-      return structuredClone(memory)
+      return dashboard(data.project,data.viewDepartment)
     }
     throw Error('Unexpected request '+action)
   }
@@ -143,15 +153,15 @@ async function visibleFocus(selector){
   })()`)
 }
 const space=()=>key(' ',32)
-async function open(name="Northstar"){
+async function open(){
   await key(',',188,2)
   await wait("q('#dialog[open] #preferences')")
   await tabTo('[data-settings=memory]')
   await space()
   await wait("q('#prefs-memory input[name=memory-mode]')?.offsetWidth")
   assert.equal(await evaluate("q('#prefs-memory input[name=memory-mode]').getAttribute('type')"),'radio')
-  assert.equal(await evaluate("q('#memory-project').textContent"),name)
-  assert.equal(await evaluate("q('#memory-project').title"),name==='Orchard'?'/orchard':'/offline')
+  assert.equal(await evaluate("q('#memory-project').textContent"),'All projects · Offline ACP')
+  assert.equal(await evaluate("!!q('#prefs-memory :is([data-memory-tab],#memory-audience,[data-memory-note],[data-undo])')"),false)
   assert.equal(await evaluate(`['#dialog','#preferences','#prefs-memory'].every(s=>{
     const e=q(s),r=e.getBoundingClientRect()
     return e.scrollWidth<=e.clientWidth+1&&r.left>=0&&r.right<=innerWidth&&(s!=='#dialog'||(r.top>=0&&r.bottom<=innerHeight))
@@ -161,11 +171,11 @@ async function escape(){
   await key('Escape',27)
   await wait("!q('#dialog').open")
 }
-async function accessible(role,label,checked){
+async function accessible(role,label,checked,state='checked'){
   const {nodes}=await call('Accessibility.getFullAXTree')
   const item=nodes.find(node=>!node.ignored&&node.role?.value===role&&node.name?.value===label)
   assert.ok(item,'Missing accessible '+role+' '+label)
-  if(checked!==undefined)assert.equal(item.properties.find(p=>p.name==='checked')?.value.value,String(checked),label)
+  if(checked!==undefined)assert.equal(item.properties.find(p=>p.name===state)?.value.value,String(checked),label)
 }
 async function busy(){
   await open()
@@ -223,19 +233,84 @@ async function sources(){
   await wait("memory.mode==='saved'&&!memory.files&&!memory.feedback")
   await escape()
 }
-async function switchProjects(){
-  for (const [id,name,mode] of [['orchard','Orchard','off'],['p','Northstar','saved']]) {
-    await evaluate("q('#project').click()")
-    await wait(`q('[data-project="${id}"]')?.offsetWidth`)
-    await evaluate(`q('[data-project="${id}"]').click()`)
-    await wait("!q('#dialog').open")
-    await open(name)
-    await assertSelected(mode)
-    await escape()
-  }
+async function selectProject(id,excluded){
+  await evaluate("q('#project').click()")
+  await wait(`q('[data-project="${id}"]')?.offsetWidth`)
+  await evaluate(`q('[data-project="${id}"]').click()`)
+  await wait("!q('#dialog').open")
+  await open()
+  await accessible('radio','Saved notes only',true)
+  const name=id==='orchard'?'Orchard':'Northstar'
+  await accessible('switch','Exclude this project '+name,excluded)
+  assert.equal(await evaluate("q('#exclude-project').closest('label').title"),id==='orchard'?'/orchard':'/offline')
 }
-async function assertSelected(mode){
-  assert.equal(await evaluate("q('#prefs-memory input[name=memory-mode]:checked').value"),mode)
+const shortcut=id=>`#notes-memory button[data-audience="${id}"]`
+async function checkAudience(name,id){
+  const expected=id?'Design only':name+' only'
+  await wait(`q('#notes-memory [data-memory-note]')?.textContent==='${expected}'`)
+  const active=await evaluate("[...document.querySelectorAll('#notes-memory [data-audience][aria-pressed=true]')].map(e=>e.dataset.audience)")
+  assert.deepEqual(active,[id])
+  await accessible('button','Project',!id,'pressed')
+  await accessible('button','Department · Design',!!id,'pressed')
+  const rows=await evaluate("[...document.querySelectorAll('#notes-memory [data-memory-note]')].map(e=>e.textContent)")
+  assert.deepEqual(rows,[expected])
+  assert.ok(await evaluate("q('#notes-memory [data-memory-forget]')?.offsetWidth"))
+  assert.equal(await evaluate("q('#notes-memory').scrollWidth<=q('#notes-memory').clientWidth+1"),true)
+}
+async function notes(name,department=false){
+  assert.ok(await evaluate("q('#views [data-view=customize] + #open-memory + [data-view=people]')?.offsetWidth"))
+  const opener=department?'#team [data-memory-department=d]':'#views #open-memory'
+  await accessible('button',department?'Memory for Design':'Memory')
+  await tabTo(opener)
+  await space()
+  await wait("q('aside#knowledge:not([hidden]) #notes-memory[data-notes] [data-memory-note]')?.offsetWidth")
+  assert.equal(await evaluate("!!q('dialog[open],#knowledge :is(#preferences,[name=memory-mode],[data-memory-tab],select)')"),false)
+  assert.equal(await evaluate("q('#open-memory').getAttribute('aria-expanded')"),'true')
+  assert.equal(await evaluate("q('#notes-memory #memory-project').textContent"),name)
+  assert.equal(await evaluate("q('#notes-memory #memory-project').title"),name==='Orchard'?'/orchard':'/offline')
+  await checkAudience(name,department?'d':'')
+  if(!department){
+    for(const id of ['d','']){
+      await tabTo(shortcut(id))
+      await space()
+      await checkAudience(name,id)
+    }
+  }
+  await key('Escape',27)
+  await wait("q('#knowledge').hidden&&q('#open-memory').getAttribute('aria-expanded')==='false'")
+}
+async function team(){
+  await tabTo('#views [data-view=people]')
+  await space()
+  await wait("q('#team [data-memory-department=d]')?.offsetWidth")
+  await notes('Northstar',true)
+  assert.equal(await evaluate("q('#people').hidden"),true)
+}
+async function switchProjects(){
+  await evaluate('memory.busy=true')
+  await selectProject('orchard',false)
+  await tabTo('#exclude-project')
+  await space()
+  await wait("q('#exclude-project').checked&&excluded.has('orchard')")
+  assert.equal(await evaluate("q('#exclude-project').disabled"),true,'Busy project must stay excluded')
+  await escape()
+  await evaluate('memory.busy=false')
+  await selectProject('p',false)
+  await escape()
+  await notes('Northstar')
+  await selectProject('orchard',true)
+  await escape()
+  await notes('Orchard')
+  await open()
+  await tabTo('#exclude-project')
+  await space()
+  await wait("!q('#exclude-project').checked&&!excluded.size")
+  await accessible('switch','Exclude this project Orchard',false)
+  await escape()
+  assert.deepEqual(await evaluate("writes.filter(w=>'exclude' in w).map(w=>[w.project,w.exclude])"),
+    [['orchard',true],['orchard',false]])
+  await selectProject('p',false)
+  await escape()
 }
 
 async function skip(){
@@ -265,8 +340,11 @@ try {
   await changedAccount()
   await sources()
   await switchProjects()
+  await team()
   await skip()
-  console.log('Desktop memory keyboard and retry checks passed')
+  assert.equal(await evaluate('requests.every(([settings,flag])=>settings?flag===true:flag===undefined)'),true,
+    'Only configuration requests must include preferences:true')
+  console.log('Desktop memory keyboard, account, exclusion, scoped notes and retry checks passed')
 } finally {
   browser.kill()
   await closed

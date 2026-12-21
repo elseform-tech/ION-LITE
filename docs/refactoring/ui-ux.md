@@ -74,9 +74,11 @@ Select **Include everyone** beside a department chip to require each current mem
 
 ### Proposed v5 hybrid memory
 
-The explicit v5 debug Lab includes the controls below. The [v4 controls](department-memory.md#2-choosing-what-carries-over) remain current. In v5, **Settings → Memory** shows the active project name above one radio group. Team opens the same view at the selected department.
+In the v5 debug Lab, **Settings → Memory** shows **All projects** and the provider destination. Configure one account-wide mode for current and future projects in this local profile. **Exclude this project** names the active project. Check its folder on hover. The preferences request loads configuration only. There are no notes or audience controls in Settings. The [v4 controls](department-memory.md#2-choosing-what-carries-over) remain separate.
 
-| Mode | Project behavior |
+Choose **Memory** in the floating Ion menu to open a dedicated side panel like Team. The panel shows the active project and visible shortcuts for **Project** and each permanent department. Temporary Ions have no shortcut. Team’s department shortcut goes directly to that department. No popup or audience dropdown is needed. Search, pinned filtering and paging apply to the selected audience only. Switching projects clears the previous view. Escape closes the panel.
+
+| Mode | Account behavior outside excluded projects |
 | --- | --- |
 | **Off** · default | Keep local notes available for review and Forget. Stop recall and learning immediately, even during work. |
 | **Saved notes only** | Use eligible notes without collecting new ones. |

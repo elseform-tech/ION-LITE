@@ -59,7 +59,12 @@ impl Session {
         Ok(view)
     }
 
-    fn settings(&self, project: &str, scope: &str, department: Option<&str>) -> Result<Value> {
+    pub(super) fn settings(
+        &self,
+        project: &str,
+        scope: &str,
+        department: Option<&str>,
+    ) -> Result<Value> {
         let verified = scope.len() == 64 && scope.bytes().all(|b| b.is_ascii_hexdigit());
         let (mode,files,feedback,share,revision,content,changed,open):(String,bool,bool,bool,i64,i64,bool,bool)=
         self.profile.db.query_row("SELECT coalesce(mode,'off'),coalesce(learn_files,0),coalesce(learn_feedback,0),

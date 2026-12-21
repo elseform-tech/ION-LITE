@@ -73,7 +73,7 @@ The diagram shows logical relationships. The composite keys and nullability belo
 
 ### memory_settings
 
-One row per configured project. `project_id` is the primary key referencing `projects` with cascade deletion. Missing row means Off. Preserve the row when disabled so local notes survive.
+One row per configured project. `project_id` is the primary key referencing `projects` with cascade deletion. Without an effective row the project cannot use notes. A new project can inherit the active verified account policy unless excluded. Preserve the row when disabled so local notes survive.
 
 | Field | Constraint and interpretation |
 | --- | --- |
@@ -137,7 +137,7 @@ Check suppression for both the source and proposed destination during automatic 
 | `forgotten_project_value` | Unique (project_id, fact_key, digest) where department_id is null | Suppress shared replay |
 | `forgotten_department_value` | Unique (project_id, department_id, fact_key, digest) where department_id is present | Suppress local replay |
 
-Use index-backed lookups for the exact project and at most one eligible department. Resolve disputed keys and overrides before filtering to the three-note budget. Inspect at most 400 current candidates per worker. A project-only reader sees at most 200. Load sources for the selected scope only. Search in Settings covers one bounded audience at a time. Verify plans on populated stores including deleted, renamed and empty departments. Do not scan transcripts, other projects or the suppression ledger during recall.
+Use index-backed lookups for the exact project and at most one eligible department. Resolve disputed keys and overrides before filtering to the three-note budget. Inspect at most 400 current candidates per worker. A project-only reader sees at most 200. Load sources for the selected scope only. Search in the Memory side panel covers one bounded audience at a time. Settings reads configuration only. Verify plans on populated stores including deleted, renamed and empty departments. Do not scan transcripts, other projects or the suppression ledger during recall.
 
 ## 4. Transactions and recovery
 
@@ -173,7 +173,11 @@ Use the single writer and the existing profile witness. Validate each proposal a
 
 A verified `learning::Session` attaches a private SQLite revision witness at `memory-v5/learning.sqlite3`. It sits outside the 17 application tables. The migration receipt stays immutable. An interrupted first initialization leaves only disposable staging. Once published, the witness binds the receipt to the current revision and memory inventory. SQLite commits the profile and attached witnesses together. Reopening refuses missing, stale or inconsistent evidence after a write.
 
-The offline writer arms Saved and Automatic projects before accepting a request or opt-out. It leaves previously interrupted projects paused. A clean close clears only guards owned by that session with no unresolved policy failure. An explicit policy choice is required to resume paused learning. The writer does not rebind saved notes to another account. Verifying the inventory currently hashes all four memory tables after memory changes. Measure that cost on large profiles before desktop rollout.
+The attached witness has two additional STRICT tables outside the main schema. **learning.account_policy** stores the verified scope key, mode, file and feedback switches, project sharing, policy revision and open-session guard. **learning.project_exclusions** stores excluded project IDs. The [account writer](../../crates/ion-storage/src/v3/hybrid/learning/account.rs) applies an explicit choice to current projects and lets new projects inherit it. Effective policy and all note ownership stay project-specific.
+
+On first attachment of a new or legacy witness, create both tables and seed exclusions only from existing explicit Off rows in one transaction. Never reseed on later opens. Account-wide Off can pause all projects without adding exclusions. The [inventory digest](../../crates/ion-storage/src/v3/hybrid/snapshot.rs) covers both tables in key order. Empty tables preserve the previous digest. The main database still has 17 application tables.
+
+Arm enabled accounts and projects before use. An interrupted session stays paused until the user chooses a mode. Clean shutdown clears only guards owned by the session with no unresolved policy failure. Changing the verified destination requires explicit confirmation. Measure the cost of hashing all four memory inventories and the account tables before rollout.
 
 The [local actions](../../crates/ion-storage/src/v3/hybrid/learning/actions.rs) bind a reviewed note to its session, project, policy, content revision and entry revision. The writer checks those values again before commit. Manual changes and [Undo](../../crates/ion-storage/src/v3/hybrid/learning/undo.rs) each advance the project content revision once. The inverse stays in memory. Forget inserts the scoped digest and removes the entry and source links in one witnessed transaction.
 
@@ -209,7 +213,7 @@ flowchart TD
 ```
 
 1. **Preflight.** Verify authority, original version, expected schema, profile identity, witness, integrity, foreign keys, space, backup readability and idle writer. Refuse an unknown version, active work or inconsistent source. Opening Settings, choosing Off or declining the upgrade never initiates migration.
-2. **Consent.** Separate the database-wide format upgrade from each project's opt-in. Show rollback limits first. A fresh v3 upgrade creates the final four empty tables and only the explicitly selected settings. No intermediate v4 commit. The standard desktop and other profiles stay untouched.
+2. **Consent.** Separate the database-wide format upgrade from account opt-in and project exclusions. Show rollback limits first. A fresh v3 upgrade creates four empty memory tables and grants no account consent. No intermediate v4 commit. The standard desktop and other profiles stay untouched.
 3. **Copy v4.** Keep all 13 base tables and their identities. Preserve modes and account fingerprints. Initialize the policy and entry revisions to the new profile revision. Initialize content revision to 0 and use_open to 0. Set project sharing and feedback to 0 for existing rows. Enable file learning only for prior Automatic. Copy every note into its original department with its ID, key, content, timestamps and pin. Prior manual notes stay manual. Assign them category convention and authority default, preserve their keys and derive their missing value digests. Map known automatic root markers to file facts with default authority. Reconstruct each automatic source through its actual job, turn and task. Retain the v4 update timestamp for display. Pin changes could update it without confirming evidence. For migrated file facts use the earlier of the recorded successful job end and the v4 update time as the evidence time. If the end is unknown, withhold until revalidated. Never reset a 30-day clock on migration. Keep expired rows in the conversion inventory and exclude them at recall. Retain all forgotten digests. Never infer consent from existing notes or manufacture a source.
 4. **Validate and commit.** Compare per-project and per-department counts, keys, content digests, source chains, modes, pins and suppression. Fail on invalid ownership, unsupported origin or collision. Build indexes, check foreign keys and integrity, then commit the profile revision and user version 5 atomically. Complete the existing witness protocol. No writes by a second version.
 5. **Reopen.** Before commit, an interruption leaves the original database authoritative. After commit, recognize the verified v5 generation and finish witness reconciliation without reimporting. Ambiguous authority blocks writes and provider access. Older readers must refuse v5 before changing it. The v3 rollback and reverse-export tools remain incompatible.
