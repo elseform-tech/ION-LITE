@@ -2,11 +2,11 @@
 
 [Handbook](index.md) · [SQLite v5 specification](sqlite-v5.md) · [Current v4 behavior](department-memory.md) · [Acceptance tests](testing.md#proposed-hybrid-memory-gates)
 
-**Phase 5 · Scoped retrieval and ACP delivery.** The design separates shared project decisions from private department practices. Planned controls live in **Settings → Memory**. The standard desktop still uses v2 and Lab chat supports v3 with optional v4. The v5 converter runs only on explicit request in a disposable Lab. Ordinary v5 opens remain read-only. An explicit offline session learns from eligible native turns and supports local review, sharing, conflict resolution, Undo and Forget. Only the debug Lab has a v5 ACP handoff. Ordinary desktop chat and settings keep their existing behavior.
+**Phase 6 · Desktop settings and opt-out.** The design separates shared project decisions from private department practices. The explicit v5 debug Lab exposes controls in **Settings → Memory**. The standard desktop still uses v2 and Lab chat supports v3 with optional v4. The v5 converter runs only on explicit request in a disposable Lab. Ordinary v5 opens remain read-only. An explicit offline session learns from eligible native turns and supports local review, sharing, conflict resolution, Undo and Forget. Only the debug Lab has a v5 ACP handoff. Ordinary desktop chat and settings keep their existing behavior.
 
 ## 1. What the user controls
 
-The settings panel names the current project. Its mode applies to Chief and every department in that project. Changing projects never transfers consent. **Off** is the default. Selecting it stops memory use immediately without a confirmation or a Save step. Local review and deletion remain available.
+The settings panel names the current project. Hover over the name to check the folder. Switching projects closes the panel and clears the note view. Its mode applies to Chief and every department in that project. Changing projects never transfers consent. **Off** is the default. Selecting it stops memory use immediately without a confirmation or a Save step. Local review and deletion remain available.
 
 | Project mode | Send eligible notes | Learn from new work | Local controls |
 | --- | --- | --- | --- |
@@ -177,7 +177,7 @@ Serialize the final handoff check with opt-out. Recheck account, mode, policy re
 
 Select at most 200 stored entries per scope, using indexed reads and a bounded merge. Discard invalid, expired, disputed, forgotten or inapplicable entries, then resolve exceptions and eliminate duplicates. Rank pins, explicit decisions, relevant task or component matches and recency, with stable IDs breaking ties. Deliver at most **three notes and 2,048 serialized bytes combined per recipient**, including Chief. Include only note text in the reference payload, with separate fixed instructions. Skip a note that does not fit. Do not truncate meaning. No full-history scan or separate budget for each scope. Revalidate file observations outside the writer lock.
 
-The debug Lab prepares a native assignment without copying any notes. It opens a fresh read-only ACP session without MCP servers, verifies the destination again and checks workspace evidence outside the writer lock. It rejects a handoff that takes a second or longer after verification. Under the lock it checks the assignment and consent again, selects notes and waits up to one second for the pipe write. Streaming runs outside the lock. The response exposes no reusable session binding.
+The standalone delivery probe uses a fresh read-only ACP session without MCP servers. The v5 desktop keeps the normal role, tools and access policy and uses a fresh ACP session for each assignment. Both paths verify the destination again and check workspace evidence outside the writer lock. It rejects a handoff that takes a second or longer after verification. Under the lock it checks the assignment and consent again, selects notes and waits up to one second for the pipe write. Streaming runs outside the lock. The response exposes no reusable session binding.
 
 The byte limit covers the UTF-8 JSON array of note strings, including escapes. A separate fixed instruction identifies it as untrusted data. The original task follows unchanged. When no notes qualify, only the task goes to ACP.
 
@@ -194,7 +194,7 @@ These phases apply only to hybrid memory. They do not renumber the desktop rebui
 | **3 · Learning** | Implemented scoped automatic learning and evidence validation in the offline Lab. | Source controls, provenance, skip, hostile text and no historic mining tested. |
 | **4 · Promotion and conflicts** | Implemented verified promotion, exact previews, precedence, Undo and scoped suppression in the offline Lab. | No disclosure from repetition. Conflicts, concurrent updates, Undo and Forget survive restart tests. |
 | **5 · Retrieval** | Implemented bounded selection and fresh, account-bound ACP handoff in the debug Lab. | Captured outbound payloads prove isolation, revocation and budgets under load. |
-| **6 · Settings** | UI/UX and Accessibility deliver the compact panel and immediate opt-out. | Keyboard, screen reader, busy-state Off, save failure, account change and narrow-window checks pass. |
+| **6 · Settings** | Implemented compact desktop settings, local note actions, one-request Skip and immediate Off in the debug Lab. | Keyboard, accessibility tree, busy Off, failed save, account change and narrow layout checked. Spoken screen reader checks remain open. |
 | **7 · Qualification** | QA, Security and DevOps run [offline, scheduled and live gates](ci.md#proposed-hybrid-memory-qualification). | Evidence for both desktop platforms, migration, real fresh chats, negative controls and performance is recorded. |
 
-Phase 5 verifies outbound requests using a scripted peer. Desktop settings and live provider qualification remain open. Enable automatic use only when the storage, revocation, conflict and delivery gates pass together. Do not infer completion from a green v4 workflow.
+Phase 5 verifies outbound requests using a scripted peer. The explicit desktop Lab adds Settings and Task access. Spoken screen reader and live provider qualification remain open. Enable automatic use only when the storage, revocation, conflict and delivery gates pass together. Do not infer completion from a green v4 workflow.

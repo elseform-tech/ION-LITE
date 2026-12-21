@@ -184,10 +184,11 @@ pub(super) fn prepare(
 
 #[cfg(any(debug_assertions, all(unix, feature = "v3-package")))]
 pub(super) fn save(
-    profile: &mut Profile,
+    profile: &mut crate::lab::Lab,
     projects: &mut Value,
     route: &str,
     d: &Value,
+    scope: &str,
 ) -> Result<(), String> {
     let pid = text(&d["project"]);
     let rows = tasks(projects, pid)?;
@@ -215,7 +216,7 @@ pub(super) fn save(
     active["lastActivityAt"] = list(&active["turns"]).last().unwrap()["at"].clone();
     active["hasHistory"] = json!(true);
     active.as_object_mut().unwrap().remove("searchOnly");
-    if profile.submit(d, Some(active))?.is_some() {
+    if profile.admit_task(d, Some(active), scope)?.is_some() {
         return Err("Submission already committed".into());
     }
     for t in rest {

@@ -74,7 +74,7 @@ Select **Include everyone** beside a department chip to require each current mem
 
 ### Proposed v5 hybrid memory
 
-Phase 1 design only. The [v4 controls](department-memory.md#2-choosing-what-carries-over) remain current. In v5, **Settings → Memory** shows the active project name above one radio group. Team opens the same view at the selected department.
+The explicit v5 debug Lab includes the controls below. The [v4 controls](department-memory.md#2-choosing-what-carries-over) remain current. In v5, **Settings → Memory** shows the active project name above one radio group. Team opens the same view at the selected department.
 
 | Mode | Project behavior |
 | --- | --- |

@@ -60,7 +60,7 @@ Before activation a failed phase leaves the previous build in charge. After acti
 
 ## Hybrid memory implementation phases
 
-The [seven hybrid phases](hybrid-memory.md#7-implementation-phases) form a separate workstream. [Phase 1](progress.md#hybrid-memory) freezes the design. Phase 2 implements offline conversion. Phase 3 adds the offline learning writer. Phase 4 adds verified promotion, conflict resolution, Undo and Forget. Phase 5 adds scoped retrieval and scripted ACP delivery in the debug Lab. No desktop profile upgrades automatically.
+The [seven hybrid phases](hybrid-memory.md#7-implementation-phases) form a separate workstream. [Phase 1](progress.md#hybrid-memory) freezes the design. Phase 2 implements offline conversion. Phase 3 adds the offline learning writer. Phase 4 adds verified promotion, conflict resolution, Undo and Forget. Phase 5 adds scoped retrieval and scripted ACP delivery. Phase 6 adds Settings and Task access in the debug Lab. No desktop profile upgrades automatically.
 
 ```mermaid
 flowchart LR

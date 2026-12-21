@@ -22,7 +22,23 @@ pub(crate) fn scope_key(connection: &Value, account: &str) -> String {
 }
 
 impl Desktop {
+    pub fn memory_busy(&self) -> bool {
+        !self.runs.is_empty() || self.has_unsaved_reply() || self.failure.is_some()
+    }
+
+    pub fn memory_feature(&self) -> Value {
+        #[cfg(debug_assertions)]
+        if self.is_hybrid() {
+            return json!({"v5":true});
+        }
+        json!(true)
+    }
+
     pub fn has_memory(&self) -> bool {
+        #[cfg(debug_assertions)]
+        if self.is_hybrid() {
+            return true;
+        }
         matches!(&self.store, Database::V3(profile) if self.connection["reviewed"] != true
             && profile.db.query_row("SELECT EXISTS(SELECT 1 FROM memory_settings WHERE mode!='off')", [], |r|r.get::<_,bool>(0)).unwrap_or(false))
     }
@@ -35,7 +51,7 @@ impl Desktop {
         }
     }
 
-    fn scope(&self) -> String {
+    pub(crate) fn scope(&self) -> String {
         self.memory_account
             .as_ref()
             .map(|account| scope_key(&self.connection, account))
@@ -43,6 +59,10 @@ impl Desktop {
     }
 
     pub fn memory_policy(&self, pid: &str) -> Option<Policy> {
+        #[cfg(debug_assertions)]
+        if self.is_hybrid() {
+            return None;
+        }
         let account = self.memory_account.clone()?;
         let (mode, scope) = memory::settings(&self.memory_profile(pid).ok()?.db, pid).ok()?;
         (mode != "off" && scope == self.scope()).then_some(Policy {
@@ -59,6 +79,14 @@ fn rebind_token(pid: &str, stored: &str, proposed: &str, mode: &str) -> Option<S
 }
 
 pub fn manage(state: &Shared, data: &Value) -> Reply {
+    #[cfg(debug_assertions)]
+    if state.lock().unwrap().is_hybrid() {
+        return crate::hybrid::settings::manage(state, data);
+    }
+    department_memory(state, data)
+}
+
+fn department_memory(state: &Shared, data: &Value) -> Reply {
     let pid = text(&data["project"]);
     let enabling = matches!(text(&data["mode"]), "auto" | "saved");
     // Never hold the desktop mutex while starting the adapter.
@@ -76,7 +104,7 @@ pub fn manage(state: &Shared, data: &Value) -> Reply {
     let mut d = state.lock().unwrap();
     d.memory_profile(pid)?;
     if data["read"] != true {
-        if !d.runs.is_empty() || d.has_unsaved_reply() || d.failure.is_some() {
+        if d.memory_busy() {
             return Err(
                 "Finish active work and save pending replies before changing memory.".into(),
             );
@@ -105,6 +133,10 @@ pub fn manage(state: &Shared, data: &Value) -> Reply {
         profile.edit_memory(pid, &edit, now() as i64, &scope)?;
         d.notify();
     }
+    overview(&d, pid, data)
+}
+
+fn overview(d: &Desktop, pid: &str, data: &Value) -> Reply {
     let profile = d.memory_profile(pid)?;
     let mut result = memory::overview(
         &profile.db,

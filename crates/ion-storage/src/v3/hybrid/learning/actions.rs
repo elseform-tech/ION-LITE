@@ -129,7 +129,13 @@ fn restore(
     Ok(())
 }
 
-fn insert(tx: &Transaction<'_>, project: &str, rule: Rule<'_>, now: i64) -> Result<String> {
+fn insert(
+    tx: &Transaction<'_>,
+    project: &str,
+    rule: Rule<'_>,
+    now: i64,
+    pinned: bool,
+) -> Result<String> {
     validate(rule.content)?;
     if !conflict::validate_key(rule.key, rule.authority) {
         return Err("Unknown or inapplicable memory rule".into());
@@ -140,7 +146,7 @@ fn insert(tx: &Transaction<'_>, project: &str, rule: Rule<'_>, now: i64) -> Resu
         .query_row(
             "INSERT INTO memory_entries(project_id,department_id,fact_key,category,authority,
         origin,content,digest,pinned,state,revision,updated_at)
-        SELECT ?1,?2,?3,'decision',?4,'manual',?5,?6,0,'active',revision,?7 FROM profile
+        SELECT ?1,?2,?3,'decision',?4,'manual',?5,?6,?8,'active',revision,?7 FROM profile
         WHERE (SELECT count(*) FROM memory_entries WHERE project_id=?1 AND department_id IS ?2)<200
         RETURNING entry_id",
             params![
@@ -150,7 +156,8 @@ fn insert(tx: &Transaction<'_>, project: &str, rule: Rule<'_>, now: i64) -> Resu
                 rule.authority,
                 rule.content,
                 digest,
-                now
+                now,
+                pinned
             ],
             |r| r.get(0),
         )
@@ -249,6 +256,37 @@ impl Session {
                     content: note.content(),
                 },
                 now,
+                false,
+            )
+        })
+    }
+
+    pub fn add_note(
+        &mut self,
+        project: &str,
+        scope: &str,
+        department: Option<&str>,
+        text: &str,
+        pinned: bool,
+        now: i64,
+    ) -> Result<String> {
+        self.modify(project, Some(scope), department.is_none(), |tx, _| {
+            let key: String = tx
+                .query_row("SELECT 'manual.'||lower(hex(randomblob(16)))", [], |row| {
+                    row.get(0)
+                })
+                .map_err(err)?;
+            insert(
+                tx,
+                project,
+                Rule {
+                    department,
+                    key: &key,
+                    authority: "default",
+                    content: text,
+                },
+                now,
+                pinned,
             )
         })
     }
@@ -262,7 +300,7 @@ impl Session {
         now: i64,
     ) -> Result<String> {
         self.modify(project, Some(scope), rule.department.is_none(), |tx, _| {
-            insert(tx, project, rule, now)
+            insert(tx, project, rule, now, false)
         })
     }
 

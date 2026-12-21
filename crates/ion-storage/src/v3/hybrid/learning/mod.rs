@@ -13,6 +13,7 @@ mod actions;
 #[cfg(test)]
 mod actions_tests;
 mod conflict;
+mod dashboard;
 mod delivery;
 #[cfg(test)]
 mod delivery_tests;
@@ -85,6 +86,56 @@ impl Session {
             armed,
             undo: HashMap::new(),
         })
+    }
+
+    pub fn profile(&self) -> &Profile {
+        &self.profile
+    }
+
+    pub fn profile_mut(&mut self) -> &mut Profile {
+        &mut self.profile
+    }
+
+    pub fn submit(
+        &mut self,
+        request: &Value,
+        task: Option<&Value>,
+        scope: &str,
+    ) -> Result<Option<String>> {
+        desktop::with_submission(request, task, |i, a| {
+            let Some(a) = a else {
+                return Ok(admission::lookup(&self.profile.db, i)?.map(|r| r.task_id));
+            };
+            match self.admit(i, a, scope)? {
+                Admission::Created(_) => Ok(None),
+                Admission::Replay(r) => Ok(Some(r.task_id)),
+            }
+        })
+    }
+
+    pub fn terminal(&mut self, t: &Value, now: i64, scope: &str) -> Result<bool> {
+        let id = t["id"].as_str().ok_or("Missing turn")?;
+        let outcome = desktop::terminal_outcome(t)?;
+        self.profile.interrupt_open(id, now)?;
+        self.finish(id, now, outcome, desktop::final_text(t), scope)?;
+        desktop::pending_effects(&self.profile.db, id)
+    }
+
+    pub fn retry_terminal(
+        &mut self,
+        project: &str,
+        task: &str,
+        t: &Value,
+        scope: &str,
+    ) -> Result<bool> {
+        if let Some(pending) = self.profile.retry_check(project, task, t)? {
+            return Ok(pending);
+        }
+        self.terminal(
+            t,
+            t["endedAt"].as_i64().ok_or("Missing terminal time")?,
+            scope,
+        )
     }
 
     pub fn admit(&mut self, i: &Intent<'_>, a: &Assignment<'_>, scope: &str) -> Result<Admission> {

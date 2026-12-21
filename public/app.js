@@ -266,7 +266,7 @@ function controls() {
     $('#setup').disabled = true
   }
   replace($('#access'), icon(modes[mode][0]) + modes[mode][1] + icon('chevron-down'))
-  $('#access').title = project && skipMemory.has(key()) ? 'Department memory skipped for this request' : 'Task access'
+  $('#access').title = project && skipMemory.has(key()) ? memoryLabel(project) + ' skipped for this request' : 'Task access'
   $('#access').disabled = restricted || !!active || !!needsHistory()
   $('[data-action="add"]').disabled = $('[data-action="add-department"]').disabled = restricted || !!running()
   $('#composer [data-action="mention"]').disabled = restricted || (!project.bots.length && !departments().length)
@@ -1374,9 +1374,18 @@ function searchChats(query,results) {
   query.oninput()
 }
 
+function memoryLabel(owner) {
+  return owner.departmentMemory?.v5 ? 'Memory' : 'Department memory'
+}
+
+function openMemory(department) {
+  if (project.departmentMemory?.v5) return settings('memory',department)
+  return showMemory(project,department,post,modal,esc)
+}
+
 async function action(el) {
   const data = el.dataset
-  if (data.memoryDepartment != null) return showMemory(project,data.memoryDepartment,post,modal,esc)
+  if (data.memoryDepartment != null) return openMemory(data.memoryDepartment)
   if (data.view) return showPanel(panel?.id === data.view ? null : data.view)
   if (data.manage) {
     const chat = project.tasks.find(t => t.id === data.manage)
@@ -1604,7 +1613,7 @@ async function action(el) {
       const current = key()
       modal('Task access', Object.entries(modes).map(([value,[i,label]]) =>
       `<button data-option class="option" data-access="${value}" aria-pressed="${mode === value}">${icon(i)}${label}${mode === value ? icon('check') : ''}</button>`).join('') +
-        (project.departmentMemory ? '<label><input id="skip-memory" type="checkbox"> Skip department memory for this request</label>' : ''))
+        (project.departmentMemory ? '<label><input id="skip-memory" type="checkbox"> Skip '+memoryLabel(project).toLowerCase()+' for this request</label>' : ''))
       const skip = $('#skip-memory')
       if (skip) {
         skip.checked = skipMemory.has(current)
@@ -1758,7 +1767,7 @@ async function poll() {
     if ($('#notice').textContent === 'Disconnected from Ion.') notice()
   } catch { notice('Disconnected from Ion.') }
 }
-const settings = connect(post,modal,controls,()=>project,sync,reveal)
+const settings = connect(post,modal,controls,()=>project,sync,reveal,esc)
 window.ionDesktop.subscribe(poll)
 
 const still = matchMedia('(prefers-reduced-motion: reduce)')

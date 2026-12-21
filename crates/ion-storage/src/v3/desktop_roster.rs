@@ -178,16 +178,29 @@ fn roster(db: &Connection, p: &Value, pid: &str) -> Result<(), String> {
     for group in promoted {
         promotion(db, pid, group, bots)?;
     }
+    remove_absent(db, pid, bots.len(), groups.len())
+}
+
+fn remove_absent(
+    db: &Connection,
+    pid: &str,
+    members: usize,
+    departments: usize,
+) -> Result<(), String> {
     db.execute(
         "DELETE FROM members WHERE project_id=? AND position>=?",
-        params![pid, bots.len()],
+        params![pid, members],
     )
     .map_err(err)?;
-    db.execute(
-        "DELETE FROM departments WHERE project_id=? AND position>=?",
-        params![pid, groups.len()],
-    )
-    .map_err(err)?;
+    let deleted = db
+        .execute(
+            "DELETE FROM departments WHERE project_id=? AND position>=?",
+            params![pid, departments],
+        )
+        .map_err(err)?;
+    if deleted > 0 {
+        super::hybrid::department_removed(db, pid)?;
+    }
     Ok(())
 }
 

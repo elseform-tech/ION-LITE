@@ -21,6 +21,22 @@ fn version(db: &Connection) -> Result<i64> {
         .map_err(err)
 }
 
+// A department deletion cascades into entries, proofs and suppression records.
+pub(super) fn department_removed(db: &Connection, project: &str) -> Result<()> {
+    if version(db)? == 5
+        && db
+            .execute(
+                "UPDATE memory_settings SET content_revision=content_revision+1 WHERE project_id=?",
+                [project],
+            )
+            .map_err(err)?
+            != 0
+    {
+        snapshot::checkpoint(db)?;
+    }
+    Ok(())
+}
+
 pub(super) fn check_open(db: &Connection) -> Result<bool> {
     if version(db)? != 5 {
         return memory::check_schema(db);

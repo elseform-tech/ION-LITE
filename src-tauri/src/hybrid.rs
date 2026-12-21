@@ -1,5 +1,5 @@
-//! Explicit v5 Lab handoff. No renderer entry point, automatic upgrade, tools,
-//! or resumable thread. The normal desktop keeps its existing v2–v4 paths.
+//! Explicit v5 Lab handoff. The standalone probe has no tools. The desktop
+//! keeps role-specific permissions. Neither path returns resumable bindings.
 pub(crate) use crate::memory::scope_key as scope;
 use ion_storage::v3::hybrid::learning::{Delivery, Session};
 use serde_json::{Value, json};
@@ -64,3 +64,60 @@ pub fn run(
 
 #[cfg(all(test, unix))]
 mod revocation;
+
+pub(crate) mod settings;
+
+// Desktop turns keep their existing tools, access mode and coordinator brief.
+// Only a running native assignment can acquire the separate reference block.
+use crate::state::{Reply, Run, now};
+pub(crate) fn desktop_prompt(
+    run: &Run,
+    config: &Value,
+    job: Option<&str>,
+    account: &str,
+    gate: impl FnOnce() -> Result<bool, String>,
+    callback: &mut dyn FnMut(Value, Instant) -> Value,
+) -> Reply {
+    let destination = scope(&run.config, account);
+    let mut c = config.clone();
+    c["bindAccount"] = json!(true);
+    c["accountScope"] = json!(account);
+    ion_acp::run_fresh(
+        &c,
+        &run.cancel,
+        || {
+            if !gate()? {
+                return Err("Stopped".into());
+            }
+            let mut d = run.state.lock().unwrap();
+            if d.scope() != destination {
+                return Err(ion_acp::ACCOUNT_UNVERIFIED.into());
+            }
+            let s = d.session()?;
+            let plan = s.prepare_delivery(&run.turn, job, &destination, None, now() as i64)?;
+            if config["cwd"] != plan.cwd() {
+                return Err("Workspace changed".into());
+            }
+            s.probe(plan, now() as i64)
+        },
+        |probe, submit| {
+            let verified = Instant::now();
+            let checked = probe();
+            let mut d = run.state.lock().unwrap();
+            if d.scope() != destination {
+                return Err(ion_acp::ACCOUNT_UNVERIFIED.into());
+            }
+            d.session()?
+                .handoff(checked, &destination, now() as i64, |notes| {
+                    if verified.elapsed() >= std::time::Duration::from_secs(1) {
+                        return Err(ion_acp::ACCOUNT_UNVERIFIED.into());
+                    }
+                    submit(notes)
+                })
+        },
+        callback,
+    )
+}
+
+#[cfg(all(test, unix))]
+mod desktop_tests;

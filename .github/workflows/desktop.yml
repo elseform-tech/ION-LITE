@@ -112,6 +112,7 @@ jobs:
           rustfmt --edition 2024 --check tools/linux-dictation.rs
           npm run prepare:desktop
           node tests/desktop-visibility.mjs
+          node tests/desktop-memory.mjs
           node tests/desktop-dictation.mjs
           if [ "$RUNNER_OS" = macOS ]; then
             clang -fobjc-arc -framework Foundation -framework Speech -framework AVFoundation -framework AVFAudio tests/macos-dictation.m -o "$RUNNER_TEMP/dictation-test"

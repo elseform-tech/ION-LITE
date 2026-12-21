@@ -18,9 +18,9 @@
 
 ## Hybrid memory
 
-**Phase 5 · Scoped retrieval and ACP delivery implemented in the debug Lab.** [Hybrid rules and seven phases](hybrid-memory.md) · [SQLite v5 contract](sqlite-v5.md) · [Settings and opt-out](ui-ux.md#proposed-v5-hybrid-memory) · [Privacy](privacy.md#proposed-v5-hybrid-memory) · [Test gates](testing.md#proposed-hybrid-memory-gates) · [CI evidence](ci.md#proposed-hybrid-memory-qualification).
+**Phase 6 · Desktop memory controls implemented in the debug Lab.** [Hybrid rules and seven phases](hybrid-memory.md) · [SQLite v5 contract](sqlite-v5.md) · [Settings and opt-out](ui-ux.md#proposed-v5-hybrid-memory) · [Privacy](privacy.md#proposed-v5-hybrid-memory) · [Test gates](testing.md#proposed-hybrid-memory-gates) · [CI evidence](ci.md#proposed-hybrid-memory-qualification).
 
-[Reproduce the storage checks](../desktop-development.md#check-the-offline-v5-migration). Local macOS tests passed for direct v3 and populated v4 conversion, restored snapshot inventory, forced exits on both sides of commit, a full database, rejected tampering, retry and cold reopen. All nine index plans were exercised. The desktop refuses v5 before starting chat. No live profile was converted.
+[Reproduce the storage checks](../desktop-development.md#check-the-offline-v5-migration). Local macOS tests passed for direct v3 and populated v4 conversion, restored snapshot inventory, forced exits on both sides of commit, a full database, rejected tampering, retry and cold reopen. All nine index plans were exercised. The normal desktop refuses v5 before starting chat. No live profile was converted.
 
 The [Phase 3 checks](testing.md#phase-3-offline-learning) passed locally on macOS, including native dispatch, host-verified evidence, private and shared audiences, failed opt-out, interrupted writer setup, replay, and atomic retry. The normal desktop still refuses v5. No provider was called to qualify learning.
 
@@ -32,7 +32,9 @@ A local mutation run in a disposable copy detected all ten changes across indepe
 
 The [Phase 5 gates](testing.md#phase-5-scoped-acp-delivery) passed locally on macOS. The workspace passed 288 tests, including 82 learning and retrieval cases and six scripted ACP tests. Six existing opt-in checks were skipped in that run. The bundled Codex 0.178.0 adapter handshake then passed separately with an isolated home and no account. With 200 project and 200 department entries, the worker received three intact notes totaling 1,999 JSON bytes. Chief received only shared notes. The peer captured three distinct sessions across Chief, worker and retry. A paused setup verified that Off blocks later delivery and learning.
 
-In an isolated copy the suite detected nine changes to role, reviewer, membership, note count, byte limit, suppression, failed Off, content revision and Skip checks. Settings and platform qualification remain in Phases 6 and 7.
+In an isolated copy the suite detected nine changes to role, reviewer, membership, note count, byte limit, suppression, failed Off, content revision and Skip checks. Phase 7 retains platform and live provider qualification.
+
+The [Phase 6 desktop checks](testing.md#phase-6-desktop-controls) used a disposable v5 Lab on macOS and a local scripted ACP peer. The local workspace run passed 297 tests with six opt-in checks skipped. Two same-named projects kept separate note inventories, settings and busy states. Four native chats completed. The first decision produced one note. A fresh request sent the reference block, a skipped conflicting decision left the original note intact, and selecting Off took effect without Save. The final request had no reference block. The peer observed 1, 3, 1 and 1 prompt blocks respectively. SQLite retained one original note with learning and sharing disabled. Keyboard and accessibility tree checks passed at 660 × 480. Spoken VoiceOver and Linux desktop checks remain unverified.
 
 ## Database readiness
 

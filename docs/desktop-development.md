@@ -162,7 +162,7 @@ cargo test --locked --offline -p ion-storage --lib v3::hybrid
 cargo test --locked --offline -p ion-lite v5_rehearsal_refuses_chat_before_provider_setup
 ```
 
-[Phase 2](refactoring/sqlite-v5.md#version-transition) has no upgrade button or startup conversion. Only the explicit storage call upgrades a Lab. A v5 profile cannot be used for chat or downgraded by the existing recovery tools. Keep the entire disposable generation together, including its private backup. A snapshot contains chat history and account-scoped notes.
+[Phase 2](refactoring/sqlite-v5.md#version-transition) has no upgrade button or startup conversion. The explicit storage call or an explicit debug Lab upgrade converts the sandbox. Standard chat and downgrade tools still refuse v5. Keep the entire disposable generation together, including its private backup. A snapshot contains chat history and account-scoped notes.
 
 #### Check offline v5
 
@@ -177,7 +177,29 @@ cargo test --locked --offline -p ion-lite hybrid::
 
 Confirm each filter runs tests and reports zero failures. The second command also checks extraction, file evidence, promotion, conflict resolution, Undo and Forget. Run the broader migration gate to verify unpinning across a v4 upgrade. A focused pass cannot clear a failing full gate. The broader `v3::hybrid` command above includes both migration and learning.
 
-The [learning](refactoring/testing.md#phase-3-offline-learning) and [promotion](refactoring/testing.md#phase-4-promotion-and-conflicts) matrices check committed rows and source links. These commands use synthetic inputs and require no account or provider. The final two commands check [Phase 5 delivery](refactoring/testing.md#phase-5-scoped-acp-delivery). On macOS and Linux the debug host starts an isolated Python 3 peer over stdio. Its temporary request captures stay local. Desktop settings and live recall need separate qualification.
+The [learning](refactoring/testing.md#phase-3-offline-learning) and [promotion](refactoring/testing.md#phase-4-promotion-and-conflicts) matrices check committed rows and source links. These commands use synthetic inputs and require no account or provider. The final two commands check [Phase 5 delivery](refactoring/testing.md#phase-5-scoped-acp-delivery). On macOS and Linux the debug host starts an isolated Python 3 peer over stdio. Its temporary request captures stay local. The desktop tests also cover v5 settings and opt-out with a scripted account. Real-model recall needs separate qualification.
+
+#### Check the v5 desktop
+
+Use a disposable Mac or Linux debug Lab. **The upgrade is irreversible for this copy.** Older versions cannot open it. No standard profile changes. Run the synthetic tests first. The browser test requires Chrome or an executable path in `CHROME_BIN` and uses a temporary profile with a mock keychain.
+
+```sh
+npm run prepare:desktop
+node tests/desktop-memory.mjs
+cargo test --locked --offline -p ion-lite hybrid::desktop_tests
+cargo test --locked --offline -p ion-storage --lib hybrid::learning::dashboard
+```
+
+For manual checks, point `ION_ACP_EXECUTABLE` at a trusted test adapter supporting account status. Without an override the app uses the configured provider and can send real prompts. This example creates a new disposable profile and a separate workspace.
+
+```sh
+cargo build --locked --offline -p ion-lite --features custom-protocol
+lab=$(mktemp -d)
+mkdir "$lab/Orchard"
+ION_HOME="$lab/profile" ION_V3_SANDBOX=1 ION_V5_SANDBOX=upgrade target/debug/ion-lite --project="$lab/Orchard"
+```
+
+Use `ION_V5_SANDBOX=1` on later launches to require an existing v5 database. The debug path refuses migration sources and recovery profiles. Open **Settings → Memory**. Select **Automatic**, opt into **Decisions & feedback** and **Share project memory**, then save. Use a synthetic decision, verify its source in Notes, and compare a new chat with **Task access → Skip memory for this request** and **Off**. Check actual outbound blocks separately from answer text.
 
 ### V3 history paging
 

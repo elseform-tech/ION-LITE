@@ -136,7 +136,7 @@ pub fn execute(run: &Run) -> Reply {
     }
     // A fresh pinned chat has known settings. Prepare only its read-only
     // coordinator while the classifier decides on review and edit authority.
-    if !named && pinned && history.len() == 1 && run.config["codexPath"].is_string() {
+    if !named && pinned && history.len() == 1 && speculative(run) {
         return std::thread::scope(|scope| {
             let mut routing = Some(scope.spawn(classify));
             let mut selected = Value::Null;
@@ -162,6 +162,38 @@ pub fn execute(run: &Run) -> Reply {
         });
     }
     chief(run, &p, &select(classify()?)?, || Ok(true))
+}
+
+fn isolated(run: &Run) -> bool {
+    #[cfg(debug_assertions)]
+    {
+        run.hybrid
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = run;
+        false
+    }
+}
+
+fn speculative(run: &Run) -> bool {
+    !isolated(run) && run.config["codexPath"].is_string()
+}
+
+fn prompt_agent(
+    run: &Run,
+    config: &Value,
+    _job: Option<&str>,
+    gate: impl FnOnce() -> Result<bool, String>,
+    callback: &mut dyn FnMut(Value, Instant) -> Value,
+) -> Reply {
+    #[cfg(debug_assertions)]
+    if run.hybrid
+        && let Some(account) = &run.account
+    {
+        return crate::hybrid::desktop_prompt(run, config, _job, account, gate, callback);
+    }
+    ion_acp::run_when_ready(config, &run.cancel, gate, callback)
 }
 
 // A new classifier or role sees the request too, even without a session ID.
@@ -343,19 +375,8 @@ fn agent(
     if let Some(b) = &binding {
         c["mcpServers"] = json!([b.server()])
     }
-    let reusable =
-        notes.is_empty() && !reviewed && item["temporary"] != true && item["review"] != true;
-    let mut identity = json!([
-        run.config,
-        c["cwd"],
-        c["access"],
-        item["botId"],
-        item["role"]
-    ]);
-    if let Some(id) = item["department"]["id"].as_str() {
-        identity.as_array_mut().unwrap().push(json!(id));
-    }
-    let key = format!("{:x}", Sha256::digest(identity.to_string()));
+    let reusable = notes.is_empty() && !reviewed && can_resume(run, item);
+    let key = thread_key(run, &c, item);
     if reusable {
         c["bindAccount"] = json!(true);
         let previous = &task["threads"][&key];
@@ -379,7 +400,8 @@ fn agent(
     let mut pending = std::collections::HashSet::<String>::new();
     let mut stream = String::new();
     let bot = item["name"].as_str().unwrap_or("Chief");
-    let result = ion_acp::run_when_ready(&c, &run.cancel, gate, &mut |event, deadline| {
+    let job = (!chief).then(|| text(&item["id"]));
+    let result = prompt_agent(run, &c, job, gate, &mut |event, deadline| {
         let params = &event["params"];
         if reviewed
             && (event["method"] == "session/request_permission"
@@ -565,4 +587,22 @@ fn permission(run: &Run, p: &Value, bot: &str, cwd: &Value, mcp: bool, deadline:
     } else {
         json!({"outcome":{"outcome":"cancelled"}})
     }
+}
+
+fn thread_key(run: &Run, c: &Value, item: &Value) -> String {
+    let mut identity = json!([
+        run.config,
+        c["cwd"],
+        c["access"],
+        item["botId"],
+        item["role"]
+    ]);
+    if let Some(id) = item["department"]["id"].as_str() {
+        identity.as_array_mut().unwrap().push(json!(id));
+    }
+    format!("{:x}", Sha256::digest(identity.to_string()))
+}
+
+fn can_resume(run: &Run, item: &Value) -> bool {
+    item["temporary"] != true && item["review"] != true && !isolated(run)
 }

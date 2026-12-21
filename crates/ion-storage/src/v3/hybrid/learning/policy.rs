@@ -46,10 +46,49 @@ impl Session {
         feedback: bool,
         share: bool,
     ) -> Result<()> {
+        self.set_policy(project, scope, None, files, feedback, share)
+    }
+
+    /// The host must confirm the new verified destination shown to the user.
+    pub fn confirm_account(
+        &mut self,
+        project: &str,
+        scope: &str,
+        policy_revision: i64,
+        files: bool,
+        feedback: bool,
+        share: bool,
+    ) -> Result<()> {
+        self.set_policy(
+            project,
+            scope,
+            Some(policy_revision),
+            files,
+            feedback,
+            share,
+        )
+    }
+
+    fn set_policy(
+        &mut self,
+        project: &str,
+        scope: &str,
+        confirmed: Option<i64>,
+        files: bool,
+        feedback: bool,
+        share: bool,
+    ) -> Result<()> {
         self.undo.remove(project);
         self.blocked.insert(project.into());
         let mode = if files || feedback { "auto" } else { "saved" };
         change(&mut self.profile.db, |tx| {
+            if let Some(revision) = confirmed {
+                let rebound=tx.execute("UPDATE memory_settings SET scope_key=?1 WHERE project_id=?2 AND policy_revision=?3 AND scope_key<>?1",
+                    params![scope,project,revision]).map_err(err)?;
+                if rebound != 1 {
+                    return Err("Review the current account and memory settings again".into());
+                }
+            }
             let changed=tx.execute("INSERT INTO memory_settings(project_id,scope_key,mode,learn_files,learn_feedback,share_project,policy_revision,use_open)
                 VALUES(?1,?2,?3,?4,?5,?6,(SELECT revision FROM profile),1)
                 ON CONFLICT(project_id) DO UPDATE SET mode=?3,learn_files=?4,learn_feedback=?5,share_project=?6,
@@ -79,12 +118,17 @@ impl Session {
 
     /// Dropping without a clean close deliberately leaves used projects paused.
     pub fn close(mut self) -> Result<()> {
+        self.mark_clean()
+    }
+
+    /// Only call during shutdown, after stopping new desktop requests.
+    pub fn mark_clean(&mut self) -> Result<()> {
         self.armed.retain(|p| !self.blocked.contains(p));
         if self.armed.is_empty() {
             return Ok(());
         }
         change(&mut self.profile.db, |tx| {
-            for project in self.armed {
+            for project in &self.armed {
                 tx.execute(
                     "UPDATE memory_settings SET use_open=0 WHERE project_id=?",
                     [project],
@@ -92,7 +136,9 @@ impl Session {
                 .map_err(err)?;
             }
             Ok(())
-        })
+        })?;
+        self.armed.clear();
+        Ok(())
     }
 }
 

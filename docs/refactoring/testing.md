@@ -53,9 +53,15 @@ Run the [storage and ACP commands](../desktop-development.md#check-offline-v5). 
 | Payload | Capture actual session/prompt frames with 200 entries per scope. Check stable ranking, conflict precedence, suppression, deduplication and whole-note skipping. Enforce three strings and 2,048 serialized bytes across both scopes. |
 | Isolation | Check a new session for every request and retry. Reject a supplied session ID. Verify a learned decision on a later request and exclude assistant claims. Check that the writer is available during streaming. |
 
+#### Phase 6 desktop controls
+
+The desktop tests exercise actual submission and completion with a scripted ACP peer. Verify fresh-chat recall, Skip, failed Off during work, retry, project isolation, stale share previews and independent copies. The separate renderer gate checks keyboard focus, accessible roles, account confirmation, project switching and 660 × 480 layout. Accessibility tree inspection does not verify spoken output.
+
+See [reproduction steps](../desktop-development.md#check-the-v5-desktop), the [desktop tests](../../src-tauri/src/hybrid/desktop_tests.rs) and [renderer checks](../../tests/desktop-memory.mjs).
+
 #### Future runtime qualification
 
-The following [hybrid memory](hybrid-memory.md) scenarios extend beyond offline storage. Desktop controls, real providers and platform qualification still require separate evidence.
+The following [hybrid memory](hybrid-memory.md) scenarios extend beyond offline storage. Real providers, spoken screen readers and platform qualification still require separate evidence.
 <!-- phase3:end -->
 
 Seed distinct synthetic facts for a project, two departments and a second project with identical department names. In fresh chats, inspect the actual outbound memory supplied to each role through a scripted ACP peer. Compare SQLite state before work, after completion and after two cold opens. Check notes, scope, provenance, pending candidates and suppression records. A model repeating a fact cannot establish how it got there.
