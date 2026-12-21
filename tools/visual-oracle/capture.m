@@ -20,6 +20,7 @@ static void fail(NSString *reason) {
 @end
 
 static void capture(WKWebView *view, NSUInteger step, NSString *script);
+static NSString *const readyDocument = @"document.readyState === 'complete' && !!document.querySelector('#prompt')";
 
 static NSButton *keepOpenButton(NSView *view) {
     if ([view isKindOfClass:NSButton.class] && [[(NSButton *)view title] isEqual:@"Keep open"])
@@ -53,7 +54,7 @@ static void waitForRenderer(WKWebView *view, pid_t previous, NSURL *url, NSStrin
             waitForRenderer(view, previous, url, script, remaining-1);
             return;
         }
-        [view evaluateJavaScript:@"document.readyState === 'complete' && !!document.querySelector('#prompt')"
+        [view evaluateJavaScript:readyDocument
             completionHandler:^(id ready, NSError *error) {
                 if (!error && [ready boolValue] && view._webProcessIdentifier == current) {
                     NSLog(@"Verified replacement WebKit renderer and ready document");
@@ -216,6 +217,18 @@ static void capture(WKWebView *view, NSUInteger step, NSString *script) {
     }];
 }
 
+// Initial navigation can discard an async script injected into the blank page.
+// Only poll the read-only probe. Run each scenario exactly once.
+static void waitForDocument(WKWebView *view, NSString *script, int remaining) {
+    if (!remaining) fail(@"Timed out waiting for the ION document");
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        [view evaluateJavaScript:readyDocument completionHandler:^(id ready, NSError *error) {
+            if (!error && [ready boolValue] && !view.loading) capture(view, 0, script);
+            else waitForDocument(view, script, remaining-1);
+        }];
+    });
+}
+
 void ion_capture(WKWebView *view) {
     if ([NSProcessInfo.processInfo.environment[@"ION_SMOKE"] isEqualToString:@"paging"])
         webViewHandleTime = mach_absolute_time();
@@ -223,7 +236,5 @@ void ion_capture(WKWebView *view) {
     NSString *source = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
     if (!source) fail(@"Missing fixture script");
     NSString *script = [NSString stringWithFormat:@"return await (%@)(state,theme)",source];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        capture(view, 0, script);
-    });
+    waitForDocument(view, script, 200);
 }
