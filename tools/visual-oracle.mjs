@@ -171,7 +171,10 @@ if (!smoke && !effects) run('clang', ['-fobjc-arc','tools/visual-oracle/diff.m',
 run('clang', ['-fobjc-arc','-c','tools/visual-oracle/capture.m','-o',object])
 accessSync(fixture, constants.X_OK)
 const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json'))
-const windows = [{...config.app.windows[0], height:787, incognito:true,...(['memory','live-memory'].includes(mode) && {focus:false,visible:false})}]
+// AppKit caps visible windows at the runner's display height. Render the
+// baseline offscreen at its native dimensions, as in the Memory scenarios.
+const offscreen = (!smoke && !effects) || ['memory','live-memory'].includes(mode)
+const windows = [{...config.app.windows[0], height:787, incognito:true,...(offscreen && {focus:false,visible:false})}]
 run('cargo', ['rustc','--offline','-p','ion-lite','--bin','ion-lite',...(args.includes('--slim') ? ['--features','slim'] : []),'--','--cfg','ion_visual_oracle',
   '-C','link-arg='+object], {env:{...process.env, TAURI_CONFIG:JSON.stringify({app:{windows}})}})
 const binary = resolve(process.env.CARGO_TARGET_DIR || 'target','debug/ion-lite')
