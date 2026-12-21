@@ -164,6 +164,19 @@ cargo test --locked --offline -p ion-lite v5_rehearsal_refuses_chat_before_provi
 
 [Phase 2](refactoring/sqlite-v5.md#version-transition) has no upgrade button or startup conversion. Only the explicit storage call upgrades a Lab. A v5 profile cannot be used for chat or downgraded by the existing recovery tools. Keep the entire disposable generation together, including its private backup. A snapshot contains chat history and account-scoped notes.
 
+#### Check offline v5
+
+Phase 3 exercises the [learning writer](../crates/ion-storage/src/v3/hybrid/learning/mod.rs) in disposable SQLite profiles. From the repository root with locked dependencies cached, run the storage integration cases first, then the full learning gate.
+
+```sh
+cargo test --locked --offline -p ion-storage --lib v3::hybrid::learning::tests::
+cargo test --locked --offline -p ion-storage --lib v3::hybrid::learning::
+```
+
+Confirm each filter runs tests and reports zero failures. The second command also checks extraction, file evidence and restart safeguards. A focused pass cannot clear a failing full gate. The broader `v3::hybrid` command above includes both migration and learning.
+
+The [Phase 3 matrix](refactoring/testing.md#phase-3-offline-learning) checks committed rows and source links. These commands use synthetic inputs and require no account or provider. They do not qualify desktop settings, prompt delivery or live recall.
+
 ### V3 history paging
 
 The [v3 overview](../crates/ion-storage/src/v3/desktop_read.rs) starts with up to 50 active and 50 archived chat summaries per project. Opening a chat loads its newest 10 turns. Request earlier pages to read older turns. Jobs are scoped to the loaded turns. Activity stays closed until clicked. Its continuation fetches 100 display entries at a time without delaying the final answer. Search returns 50 matches per page, including archived and unloaded chats. Scanning for a rare term can still take time. Opened pages can accumulate in the renderer until the window closes.

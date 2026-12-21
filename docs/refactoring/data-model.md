@@ -366,7 +366,7 @@ flowchart TD
 
 ## Migration and activation
 
-**Offline Lab format.** [SQLite v5](sqlite-v5.md) preserves the 13 base tables. Its four memory tables cover policy, audience-scoped entries, source links and suppression. The [relationship diagram](sqlite-v5.md#1-ownership-and-relationships) and index dictionary define the 17-table target. The v5 migration requires separate format consent and leaves the converted profile read-only.
+**Offline Lab format.** [SQLite v5](sqlite-v5.md) preserves the 13 base tables. Its four memory tables cover policy, audience-scoped entries, source links and suppression. The [relationship diagram](sqlite-v5.md#1-ownership-and-relationships) and index dictionary define the 17-table target. The migration requires separate format consent. The offline learning session owns writes to v5. Ordinary opens remain read-only.
 
 **Optional Lab extension.** The [v4 migration](../../crates/ion-storage/migrations/004.sql) adds three tables to the v3 base, for 16 total. `memory_settings` holds the project mode and account scope. `department_memory` stores up to 200 notes per department. `forgotten_facts` keeps scoped suppression keys and digests without the forgotten text. See [department memory](department-memory.md) for retention and worker selection. The v3 counts and acceptance matrix below describe the base format.
 

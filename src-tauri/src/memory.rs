@@ -133,53 +133,7 @@ fn markers(root: &Path) -> Vec<(&'static str, String)> {
             .symlink_metadata()
             .is_ok_and(|m| m.is_file())
     };
-    let mut facts = Vec::new();
-    let locks = [
-        "package-lock.json",
-        "pnpm-lock.yaml",
-        "yarn.lock",
-        "bun.lock",
-        "bun.lockb",
-    ];
-    let found: Vec<_> = locks.iter().filter(|name| file(name)).collect();
-    if let [name] = found.as_slice() {
-        let tool = match **name {
-            "package-lock.json" => "npm",
-            "pnpm-lock.yaml" => "pnpm",
-            "yarn.lock" => "Yarn",
-            _ => "Bun",
-        };
-        facts.push((
-            "project.packages",
-            format!("Project root contains {name} ({tool} lockfile)."),
-        ));
-    }
-    if file("Cargo.toml") {
-        facts.push((
-            "project.build",
-            "Project root contains a Rust Cargo manifest.".into(),
-        ));
-    }
-    if file("pyproject.toml") {
-        facts.push((
-            "project.checks",
-            "Project root contains Python project configuration in pyproject.toml.".into(),
-        ));
-    }
-    let tests = [
-        "vitest.config.ts",
-        "jest.config.js",
-        "playwright.config.ts",
-        "pytest.ini",
-    ];
-    let present: Vec<_> = tests.into_iter().filter(|s| file(s)).collect();
-    if !present.is_empty() {
-        facts.push((
-            "project.tests",
-            format!("Root test configuration includes {}.", present.join(", ")),
-        ));
-    }
-    facts
+    ion_storage::v3::hybrid::learning::markers(file)
 }
 
 pub fn eligible(job: &Value) -> bool {

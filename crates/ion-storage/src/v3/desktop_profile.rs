@@ -51,6 +51,10 @@ pub(super) fn inventory(dir: &Path, files: &[&str], dirs: &[&str]) -> Result<Vec
                         | "before.sqlite3"
                         | "pending.json"
                         | "committed.json"
+                        | "learning.sqlite3"
+                        | "learning.sqlite3-journal"
+                        | "learning.init"
+                        | "learning.init-journal"
                         | "ion.sqlite3"
                         | "ion.sqlite3-journal"
                 ) && meta.mode() & 0o077 != 0)

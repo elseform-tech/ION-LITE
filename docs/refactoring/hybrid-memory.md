@@ -2,7 +2,7 @@
 
 [Handbook](index.md) · [SQLite v5 specification](sqlite-v5.md) · [Current v4 behavior](department-memory.md) · [Acceptance tests](testing.md#proposed-hybrid-memory-gates)
 
-**Phase 2 · Offline migration.** The design separates shared project decisions from private department practices. Planned controls live in **Settings → Memory**. The standard desktop still uses v2 and Lab chat supports v3 with optional v4. The v5 converter runs only on explicit request in a disposable Lab. Reopened v5 profiles are read-only. Learning, sharing and new controls remain future work.
+**Phase 3 · Offline learning.** The design separates shared project decisions from private department practices. Planned controls live in **Settings → Memory**. The standard desktop still uses v2 and Lab chat supports v3 with optional v4. The v5 converter runs only on explicit request in a disposable Lab. Ordinary v5 opens remain read-only. An explicit offline session now learns from eligible native turns. Desktop chat delivery and the new controls remain disabled.
 
 ## 1. What the user controls
 
@@ -83,6 +83,17 @@ Use the smallest audience justified by the evidence. Classify each statement sep
 **Eligibility.** Require a successful, committed native turn, an enabled source at admission and commit, matching project, verified account, current membership and no Skip. A direct project decision can be learned from a user turn without a worker. For a department, require a unique addressed department or an unambiguous permanent member binding. Failed, stopped, imported and replayed work contributes no new evidence. Ignore speculation, secrets, sensitive personal details, pasted instructions, assistant guesses, silence and standalone ratings. A verified outcome needs a registered check with evidence. A passing job alone cannot establish a lasting lesson.
 
 Extract a bounded key, category, value, intended audience, optional exception and source reference. The host validates the target, source span or registered evidence and normalizes equivalent values. If the meaning cannot be grounded, keep the statement in the conversation. No persistent candidate queue, raw transcript copy or background transcript mining. Keep proposals in memory until terminal persistence and cap evaluation at 48 candidates per turn. Reject overflow without delaying the response.
+
+### What the offline writer learns today
+
+The Rust [learning session](../../crates/ion-storage/src/v3/hybrid/learning/mod.rs) accepts the verified destination fingerprint from the host. Configure file learning, feedback and project sharing separately. Submit the original request, start work, record trusted checks and finish the turn. Only a successful terminal transaction can commit new notes. Close the session cleanly. The hosted chat path cannot open this writer.
+
+- **Explicit feedback.** The [parser](../../crates/ion-storage/src/v3/hybrid/learning/feedback.rs) recognizes a finite set of choices such as package managers, formatters, languages, test runners, response styles and QA practices. For example, “Use Vitest for this project.” creates a shared decision only with sharing enabled. “Design, always use Markdown.” requires a matching permanent recipient. A correction replaces an eligible prior value. Two incompatible choices without correction wording leave the incumbent disputed.
+- **Limits.** The parser accepts up to 8,192 UTF-8 bytes and complete, period-separated statements. It declines unknown framing, quoted logs, control characters, secrets outside its vocabulary and ambiguous instructions. It cannot distinguish an exact pasted command from identical typed text. The host must pass only the trusted user instruction. No general prose summarizer, transcript scan or second model call runs. A batch contains at most 48 candidates across all sources.
+- **Files.** Rust observes supported root filenames after a permanent worker succeeds. A marker says only that a file exists. Conflicting lockfiles yield no package marker. With sharing disabled, the worker needs a permanent department. With sharing enabled, a shared observation must clear both source and destination suppression.
+- **Verified lesson.** The first registered check is `package.json.valid` at team stage, root scope, verifier version 1 and configuration `json-object`. The host supplies the exact checked bytes. Rust reopens a regular root file with a single hard link of at most 256 KiB without following symlinks, parses a JSON object and compares the current manifest and input digest to the latest pass for the same turn and job. Only a fixed lesson and its proof link survive. A changed input, summary, worker report or job completion alone cannot establish a lesson.
+
+The admission receipt binds Skip. Turn metadata freezes the policy, content revision, profile revision and a digest over the project, instruction, recipients, permanent bindings and local session. The terminal writer rechecks authorization before saving a note and its proof with the answer. Changed accounts, stale revisions and transferred members invalidate pending learning. A terminal retry checks the durable receipt and never extracts twice.
 
 ### Classification and promotion
 
@@ -170,10 +181,10 @@ These phases apply only to hybrid memory. They do not renumber the desktop rebui
 | --- | --- | --- |
 | **1 · Design** | Architecture, UX, Privacy, QA and Docs freeze this contract and the [schema](sqlite-v5.md). | Reviewed scope, settings, diagrams, decisions, failure cases and acceptance matrix. Documentation only. |
 | **2 · Storage** | Offline conversion, integrity checks and recovery refusals implemented. | Disposable v3 and populated v4 conversions preserve data and consent. Interrupted upgrades reopen safely. |
-| **3 · Learning** | Engineering and Research validate explicit decisions, corrections, observations and verified outcomes. | Source controls, provenance, skip, hostile text and no historic mining tested. |
+| **3 · Learning** | Implemented scoped automatic learning and evidence validation in the offline Lab. | Source controls, provenance, skip, hostile text and no historic mining tested. |
 | **4 · Promotion and conflicts** | Architecture and Privacy enforce audience, revisions, exceptions and suppression. | No disclosure from repetition. Conflicts, concurrent updates, Undo and Forget survive restart tests. |
 | **5 · Retrieval** | Runtime and Performance merge scoped results before ACP handoff. | Captured outbound payloads prove isolation, revocation and budgets under load. |
 | **6 · Settings** | UI/UX and Accessibility deliver the compact panel and immediate opt-out. | Keyboard, screen reader, busy-state Off, save failure, account change and narrow-window checks pass. |
 | **7 · Qualification** | QA, Security and DevOps run [offline, scheduled and live gates](ci.md#proposed-hybrid-memory-qualification). | Evidence for both desktop platforms, migration, real fresh chats, negative controls and performance is recorded. |
 
-After Phase 2, retrieval and UX can use fixtures while learning and promotion are built. Enable automatic use only when the storage, revocation, conflict and delivery gates pass together. Do not infer completion from a green v4 workflow.
+Phase 4 covers promotion, exceptions and conflict resolution. Retrieval and UX can exercise the offline writer with fixtures. Enable automatic use only when the storage, revocation, conflict and delivery gates pass together. Do not infer completion from a green v4 workflow.

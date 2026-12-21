@@ -12,7 +12,29 @@ Run the [offline Lab rehearsal](../desktop-development.md#check-department-memor
 
 ### Proposed hybrid memory gates
 
-Phase 2 covers the offline migration cases below. The remaining cases qualify the future runtime for [hybrid memory](hybrid-memory.md). The existing v4 rehearsal covers department memory only.
+<!-- phase3:start -->
+Phase 2 covers offline migration. The existing v4 rehearsal covers department memory only.
+
+#### Phase 3 offline learning
+
+Run the [offline commands](../desktop-development.md#check-offline-v5) against disposable Lab profiles. The [integration tests](../../crates/ion-storage/src/v3/hybrid/learning/tests.rs) use native admission and terminal writes. Inspect SQLite state and provenance independently of the answer text.
+
+| Case | Required storage evidence |
+| --- | --- |
+| Scope and consent | A project decision requires project sharing. An addressed member or department produces a private note. After reopening, each note points to its own task and turn. |
+| Source switches | Default Off, explicit Off, Saved notes only and file-only learning reject conversational decisions. Enabling feedback leaves earlier turns untouched. On Unix, a completed worker records the Cargo marker with files enabled. Feedback alone accepts the registered package check with its job and evidence IDs. |
+| Untrusted input | One-off requests, speculation, ambiguous references, quoted commands, sensitive text and model-generated instructions create no notes or sources. |
+| Revocation and retry | Skip survives replay and reopening. A changed Skip choice conflicts with the original submission. Failed, partial and stopped work, changed or unverified accounts, membership moves and stale policy or content revisions cannot commit pending learning. |
+| Corrections and protection | An explicit correction replaces the old value and proof. Replaying the original completion cannot restore it. Manual, pinned and disputed fixtures resist replacement. Contradictions within one turn save neither value. Six confirmations retain the four newest proofs. |
+| Forget and restart | Seed a forgotten digest, reopen and reject the same normalized value. Accept a genuinely different value. Enabling project sharing must not restore a forgotten department marker. Interrupted use stays paused until explicit opt-in. |
+| Atomic persistence | Abort a source insert. The turn stays running with no final message or learning rows. Retry completion without another admission and reopen with one submission, answer, note and source. |
+
+The full gate includes [restart and conflict checks](../../crates/ion-storage/src/v3/hybrid/learning/guards.rs). Require a failed Off write to leave learning paused across reopen and competing decisions in separate turns to leave the prior value disputed. A failed check blocks qualification.
+
+#### Future runtime qualification
+
+The following [hybrid memory](hybrid-memory.md) scenarios extend beyond offline storage. Promotion, retrieval, user controls, provider delivery and platform qualification require separate evidence.
+<!-- phase3:end -->
 
 Seed distinct synthetic facts for a project, two departments and a second project with identical department names. In fresh chats, inspect the actual outbound memory supplied to each role through a scripted ACP peer. Compare SQLite state before work, after completion and after two cold opens. Check notes, scope, provenance, pending candidates and suppression records. A model repeating a fact cannot establish how it got there.
 

@@ -278,3 +278,45 @@ fn legacy_import_with_witness_but_no_file_seals_stays_v3() -> Result<()> {
     assert_eq!(version(&open(&lab.0)?.db)?, 3);
     Ok(())
 }
+
+#[test]
+fn interrupted_learning_setup_preserves_sealed_upgrade() -> Result<()> {
+    use super::learning::Session;
+    if let Some(home) = std::env::var_os("ION_TEST_LEARNING_HOME") {
+        return Session::open(open(Path::new(&home))?)?.close();
+    }
+    for point in ["head-creating", "head-ready"] {
+        let lab = Lab::new()?;
+        let mut p = imported(&lab, true)?;
+        upgrade(&mut p, true)?;
+        let before = identity(&p.db)?;
+        drop(p);
+        interrupt_setup(&lab, point)?;
+        let p = open(&lab.0)?;
+        assert_eq!(identity(&p.db)?, before);
+        let mut s = Session::open(p)?;
+        s.configure("p1", &"a".repeat(64), false, true, false)?;
+        s.close()?;
+        let p = open(&lab.0)?;
+        assert_eq!(count(&p.db, "SELECT count(*) FROM memory_entries")?, 1);
+        assert_eq!(
+            count(&p.db, "SELECT revision FROM guard.revision_guard")?,
+            before[2].as_i64().unwrap() + 2
+        );
+    }
+    Ok(())
+}
+
+fn interrupt_setup(lab: &Lab, point: &str) -> Result<()> {
+    let exit = Command::new(std::env::current_exe().map_err(err)?)
+        .args([
+            "--exact",
+            "v3::hybrid::gates::interrupted_learning_setup_preserves_sealed_upgrade",
+        ])
+        .env("ION_TEST_V5_CUT", point)
+        .env("ION_TEST_LEARNING_HOME", &lab.0)
+        .status()
+        .map_err(err)?;
+    assert_eq!(exit.code(), Some(76));
+    Ok(())
+}

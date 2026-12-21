@@ -10,7 +10,7 @@
 | --- | --- |
 | **Agreed** · Local-first desktop, Tauri 2, Rust, TypeScript, SQLite | Each device owns its profile. The app can show saved history without a runtime or account. Keep project files on disk. |
 | **Agreed** · [SQLite v3, 13 tables](data-model.md) | One Rust writer, scoped sessions, durable submission and tool receipts, ordered events and independent evidence. The default remains v2. The [debug sandbox](../desktop-development.md#run-a-fresh-v3-desktop) exercises a fresh v3 desktop. A [migrated desktop rehearsal](../desktop-development.md#rehearse-a-migrated-v3-desktop) uses a closed synthetic source. See [database phases](#database-implementation-phases). |
-| **Storage rehearsal** · [Hybrid memory](hybrid-memory.md) | [SQLite v5](sqlite-v5.md) keeps shared decisions and private practices in separate scopes. Off by default. The offline migration is ready for disposable profiles. |
+| **Learning rehearsal** · [Hybrid memory](hybrid-memory.md) | [SQLite v5](sqlite-v5.md) keeps shared decisions and private practices in separate scopes. Off by default. Automatic learning runs in disposable offline profiles. |
 | **Agreed** · Agent Client Protocol (ACP) for every runtime, Codex first | Ion schedules and reviews work. A separately managed agent runs the model and its native tools. Keep provider details behind the adapter. |
 | **Agreed** · Model Context Protocol (MCP) for built-in Ion tools | Expose only the actions allowed for this assignment. Keep user-defined departments, individual Ions and temporary teams first-class. |
 | **Deferred** · External MCP management | No server registry, credentials screen, marketplace, per-server grants or forwarding gateway. A runtime may have its own integrations. Verify isolation before using it for restricted work. |
@@ -60,7 +60,7 @@ Before activation a failed phase leaves the previous build in charge. After acti
 
 ## Hybrid memory implementation phases
 
-The [seven hybrid phases](hybrid-memory.md#7-implementation-phases) form a separate workstream. [Phase 1](progress.md#hybrid-memory) freezes the design. Phase 2 implements offline conversion. Phase 3 covers learning. No desktop profile upgrades automatically.
+The [seven hybrid phases](hybrid-memory.md#7-implementation-phases) form a separate workstream. [Phase 1](progress.md#hybrid-memory) freezes the design. Phase 2 implements offline conversion. Phase 3 adds the offline learning writer. Phase 4 is next. No desktop profile upgrades automatically.
 
 ```mermaid
 flowchart LR

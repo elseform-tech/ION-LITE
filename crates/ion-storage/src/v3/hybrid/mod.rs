@@ -8,6 +8,7 @@ use rusqlite::TransactionBehavior;
 mod convert;
 #[cfg(test)]
 mod gates;
+pub mod learning;
 mod snapshot;
 #[cfg(test)]
 mod tests;
@@ -153,7 +154,7 @@ fn install(tx: &rusqlite::Transaction<'_>, v4: bool, next: i64) -> Result<()> {
 }
 
 /// Format consent is database-wide. It grants no new memory or sharing permissions.
-/// A converted profile is read-only until the v5 runtime is available.
+/// A converted profile opens read-only. Only the offline learning session enables writes.
 pub fn upgrade(profile: &mut Profile, consent: bool) -> Result<()> {
     if !consent {
         return Err("Explicit SQLite v5 format consent required".into());

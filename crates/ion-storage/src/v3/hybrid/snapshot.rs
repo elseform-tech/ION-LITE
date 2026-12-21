@@ -2,6 +2,9 @@
 //! On reopen the database version decides whether to discard or publish the seal.
 use super::*;
 
+const INIT: &str = "learning.init";
+const INIT_JOURNAL: &str = "learning.init-journal";
+const HEAD: &str = "learning.sqlite3";
 const BACKUP: &str = "before.sqlite3";
 const PENDING: &str = "pending.json";
 const COMMITTED: &str = "committed.json";
@@ -16,12 +19,24 @@ fn inventory(dir: &Path) -> Result<Vec<String>> {
     if !dir.symlink_metadata().map_err(err)?.is_dir() {
         return Err("Invalid v5 recovery directory".into());
     }
-    desktop_profile::inventory(dir, &[BACKUP, PENDING, COMMITTED], &[])
+    desktop_profile::inventory(
+        dir,
+        &[
+            BACKUP,
+            PENDING,
+            COMMITTED,
+            HEAD,
+            "learning.sqlite3-journal",
+            INIT,
+            INIT_JOURNAL,
+        ],
+        &[],
+    )
 }
 
 pub(super) fn discard_staging(dir: &Path) -> Result<()> {
     let files = inventory(dir)?;
-    if files.iter().any(|name| name == COMMITTED) {
+    if files.iter().any(|name| name != PENDING && name != BACKUP) {
         return Err("Committed v5 generation cannot be downgraded".into());
     }
     for file in files {
@@ -122,18 +137,14 @@ pub(super) fn seal(dir: &Path, db: &Connection, mut receipt: Value) -> Result<()
 pub(super) fn finish(db: &Connection, dir: &Path) -> Result<()> {
     db.pragma_update(None, "query_only", true).map_err(err)?;
     let files = inventory(dir)?;
-    let pending = files.iter().any(|name| name == PENDING);
-    if files.len() != 2 || !files.iter().any(|name| name == BACKUP) {
+    let has = |file: &str| files.iter().any(|name| name == file);
+    if !has(BACKUP) || has(PENDING) == has(COMMITTED) || (has(PENDING) && files.len() != 2) {
         return Err("Missing or ambiguous v5 migration witness".into());
     }
+    let pending = has(PENDING);
     let marker = dir.join(if pending { PENDING } else { COMMITTED });
-    let mut receipt = inspect(&dir.join(BACKUP))?;
-    receipt["inventory"] = digest(db)?.into();
-    let mut expected = receipt["before"].clone();
-    expected[2] = receipt["after"].clone();
-    if identity(db)? != expected || activation::read(&marker)? != receipt {
-        return Err("SQLite v5 backup, inventory or revision mismatch".into());
-    }
+    let receipt = activation::read(&marker)?;
+    verify_head(db, dir, &receipt, &files)?;
     if pending {
         fs::rename(marker, dir.join(COMMITTED)).map_err(err)?;
         sync(dir)?;
@@ -148,5 +159,126 @@ fn copy(input: &mut File, path: &Path, size: u64) -> Result<()> {
     }
     backup.sync_all().map_err(err)?;
     drop(backup);
+    Ok(())
+}
+
+// Keep the migration receipt immutable. Subsequent writes use an attached
+// DELETE-journal witness so the profile and its latest revision commit together.
+const HEAD_SQL: &str = "CREATE TABLE learning_head(
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1), seal TEXT NOT NULL,
+    revision INTEGER NOT NULL, inventory TEXT NOT NULL) STRICT";
+
+fn verify_head(db: &Connection, dir: &Path, receipt: &Value, files: &[String]) -> Result<()> {
+    let mut original = inspect(&dir.join(BACKUP))?;
+    original["inventory"] = receipt["inventory"].clone();
+    if original != *receipt {
+        return Err("SQLite v5 migration receipt mismatch".into());
+    }
+    let mut expected = original["before"].clone();
+    expected[2] = original["after"].clone();
+    let mut inventory = original["inventory"].clone();
+    if files.iter().any(|name| name == HEAD) {
+        let (revision, checksum) = read_head(dir, receipt)?;
+        if revision < original["after"].as_i64().ok_or("Missing revision")? {
+            return Err("Stale learning witness".into());
+        }
+        expected[2] = revision.into();
+        inventory = checksum.into();
+    } else if files.iter().any(|name| name == "learning.sqlite3-journal") {
+        return Err("Incomplete learning witness".into());
+    }
+    if identity(db)? != expected || inventory != digest(db)? {
+        return Err("SQLite v5 backup, inventory or revision mismatch".into());
+    }
+    Ok(())
+}
+
+fn read_head(dir: &Path, receipt: &Value) -> Result<(i64, String)> {
+    use rusqlite::OpenFlags;
+    let db = Connection::open_with_flags(
+        dir.join(HEAD),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .map_err(err)?;
+    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;")
+        .map_err(err)?;
+    if source::schema(&db)? != [("learning_head".to_owned(), HEAD_SQL.to_owned())] {
+        return Err("Invalid learning witness".into());
+    }
+    db.query_row(
+        "SELECT revision,inventory FROM learning_head WHERE singleton=1 AND seal=?
+        AND (SELECT integrity_check FROM pragma_integrity_check)='ok'",
+        [hash(receipt)],
+        |row| row.try_into(),
+    )
+    .map_err(err)
+}
+
+pub(super) fn attach(db: &Connection) -> Result<()> {
+    let dir = path(db)?.parent().unwrap().join(DIR);
+    finish(db, &dir)?;
+    let file = dir.join(HEAD);
+    let receipt = activation::read(&dir.join(COMMITTED))?;
+    if !file.try_exists().map_err(err)? {
+        publish(&dir, &receipt)?;
+    }
+    db.pragma_update(None, "query_only", false).map_err(err)?;
+    db.execute(
+        "ATTACH DATABASE ? AS learning",
+        [file.to_str().ok_or("Invalid Lab path")?],
+    )
+    .map_err(err)?;
+    db.execute_batch("PRAGMA learning.synchronous=FULL;
+        CREATE TEMP TRIGGER advance_learning AFTER UPDATE OF revision ON main.profile BEGIN
+        UPDATE learning_head SET revision=NEW.revision WHERE revision=OLD.revision AND NEW.revision=OLD.revision+1;
+        SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'Learning revision mismatch') END;
+        END;").map_err(err)?;
+    db.query_row("SELECT 1 FROM learning.learning_head WHERE seal=? AND revision=(SELECT revision FROM main.profile)
+        AND (SELECT journal_mode FROM pragma_journal_mode('learning'))='delete'",[hash(&receipt)],|_|Ok(())).map_err(err)
+}
+
+// A crash can leave only an unpublished, disposable file. A published head
+// always has a complete revision and cannot be replaced by an older snapshot.
+fn publish(dir: &Path, receipt: &Value) -> Result<()> {
+    for name in [INIT_JOURNAL, INIT] {
+        let path = dir.join(name);
+        if path.try_exists().map_err(err)? {
+            fs::remove_file(path).map_err(err)?;
+        }
+    }
+    let staging = dir.join(INIT);
+    create_head(&staging, receipt)?;
+    sync(&staging)?;
+    #[cfg(test)]
+    gates::cut("head-ready");
+    fs::rename(staging, dir.join(HEAD)).map_err(err)?;
+    sync(dir)
+}
+
+fn create_head(file: &Path, receipt: &Value) -> Result<()> {
+    private_file(file, true)?;
+    let mut db = Connection::open(file).map_err(err)?;
+    let tx = db.transaction().map_err(err)?;
+    tx.execute_batch(HEAD_SQL).map_err(err)?;
+    #[cfg(test)]
+    gates::cut("head-creating");
+    tx.execute(
+        "INSERT INTO learning_head VALUES(1,?,?,?)",
+        params![
+            hash(receipt),
+            receipt["after"],
+            receipt["inventory"].as_str()
+        ],
+    )
+    .map_err(err)?;
+    tx.commit().map_err(err)
+}
+
+pub(super) fn checkpoint(db: &Connection) -> Result<()> {
+    // The offline rehearsal hashes the full inventory on memory changes only.
+    if db.execute("UPDATE learning.learning_head SET inventory=? WHERE revision=(SELECT revision FROM profile)",
+        [digest(db)?]).map_err(err)?!=1 {
+        return Err("Missing learning witness".into());
+    }
     Ok(())
 }

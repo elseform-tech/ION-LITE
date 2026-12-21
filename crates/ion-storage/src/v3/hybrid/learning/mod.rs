@@ -1,0 +1,175 @@
+//! Offline Lab writer. The caller supplies verified host scope and the original
+//! user submission. Never deserialize candidates or verifier inputs from an agent.
+use super::{
+    admission::{Admission, Assignment, Intent},
+    dispatch::Write,
+    turns::Outcome,
+    *,
+};
+use rusqlite::{Transaction, TransactionBehavior::Immediate};
+use std::collections::HashSet;
+
+mod feedback;
+#[cfg(test)]
+mod guards;
+mod observations;
+mod policy;
+mod store;
+#[cfg(test)]
+mod tests;
+
+pub use observations::markers;
+
+struct Candidate {
+    department: Option<String>,
+    key: String,
+    category: &'static str,
+    origin: &'static str,
+    content: String,
+    job: Option<String>,
+    evidence: Option<String>,
+    correction: bool,
+    observed: Option<i64>,
+    proof: Option<String>,
+}
+
+pub struct Session {
+    profile: Profile,
+    session: String,
+    blocked: HashSet<String>,
+    armed: HashSet<String>,
+}
+
+fn write<'a>(db: &Connection, turn: &'a str, now: i64) -> Result<Write<'a>> {
+    let revision = db
+        .query_row("SELECT revision FROM profile", [], |row| row.get(0))
+        .map_err(err)?;
+    Ok(Write {
+        turn,
+        revision,
+        now,
+    })
+}
+
+impl Session {
+    /// Consume an explicitly migrated Lab under both profile locks.
+    pub fn open(mut profile: Profile) -> Result<Self> {
+        let db = &profile.db;
+        if version(db)? != 5 {
+            return Err("Learning requires a verified SQLite v5 Lab".into());
+        }
+        check_open(db)?;
+        snapshot::attach(db)?;
+        let session = db
+            .query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))
+            .map_err(err)?;
+        let armed = policy::arm(&mut profile.db)?;
+        Ok(Self {
+            profile,
+            session,
+            blocked: HashSet::new(),
+            armed,
+        })
+    }
+
+    pub fn admit(&mut self, i: &Intent<'_>, a: &Assignment<'_>, scope: &str) -> Result<Admission> {
+        let tx = self
+            .profile
+            .db
+            .transaction_with_behavior(Immediate)
+            .map_err(err)?;
+        let admission = admission::admit_in(&tx, i, a)?;
+        if let Admission::Created(receipt) = &admission {
+            let enabled = self.armed.contains(i.project) && !self.blocked.contains(i.project);
+            let decision = policy::freeze(&tx, i, a, scope, &self.session, enabled)?;
+            tx.execute("UPDATE turns SET verification_policy=json_set(verification_policy,'$.memory',json(?))
+                WHERE turn_id=?",params![decision,receipt.turn_id]).map_err(err)?;
+            tx.commit().map_err(err)?;
+        }
+        Ok(admission)
+    }
+
+    /// Recover interrupted turns without learning from partial results.
+    pub fn recover(&mut self, now: i64) -> Result<()> {
+        self.profile.recover(now)
+    }
+
+    pub fn start(&mut self, turn: &str, now: i64, review_required: bool) -> Result<()> {
+        let w = write(&self.profile.db, turn, now)?;
+        turns::start_coordinator(&mut self.profile.db, w, review_required)
+    }
+
+    /// The same authenticated dispatch and checkpoint path as the Lab desktop.
+    pub fn update(
+        &mut self,
+        old: &Value,
+        current: &Value,
+        args: Option<&Value>,
+        now: i64,
+    ) -> Result<()> {
+        self.profile.update(old, current, args, now)
+    }
+
+    /// For a trusted host verifier only. A report is never a verifier result.
+    pub fn observe(
+        &mut self,
+        turn: &str,
+        now: i64,
+        check: evidence::Check<'_>,
+        result: evidence::Observed,
+    ) -> Result<String> {
+        let w = write(&self.profile.db, turn, now)?;
+        evidence::observe(&mut self.profile.db, w, check, result, "Host verification")
+    }
+
+    pub fn finish(
+        &mut self,
+        turn: &str,
+        now: i64,
+        outcome: Outcome,
+        answer: Option<&str>,
+        scope: &str,
+    ) -> Result<()> {
+        let db = &mut self.profile.db;
+        if replay(db, turn, now, outcome, answer)? {
+            return Ok(());
+        }
+        let w = write(db, turn, now)?;
+        let batch = if outcome == Outcome::Done {
+            policy::collect(db, turn, scope, &self.session, &self.blocked)?
+        } else {
+            None
+        };
+        let tx = db.transaction_with_behavior(Immediate).map_err(err)?;
+        turns::finish_in(&tx, w, outcome, answer)?;
+        if let Some(batch) = batch {
+            store::apply(&tx, w, batch, scope)?;
+        }
+        tx.commit().map_err(err)
+    }
+}
+
+fn replay(
+    db: &Connection,
+    turn: &str,
+    now: i64,
+    outcome: Outcome,
+    answer: Option<&str>,
+) -> Result<bool> {
+    let status = match outcome {
+        Outcome::Done => "done",
+        Outcome::Partial => "partial",
+        Outcome::Stopped => "stopped",
+        Outcome::Failed | Outcome::AccountUnverified => "failed",
+    };
+    let reason = (outcome == Outcome::AccountUnverified).then_some("account_unverified");
+    let matched=db.query_row("SELECT outcome=?2 AND ended_at=?3 AND reason_code IS ?4
+        AND (SELECT payload->>'$.text' FROM turn_events WHERE turn_id=?1 AND job_id IS NULL
+          AND kind='message' AND actor_key='chief' AND payload->>'$.channel'='final') IS ?5
+        FROM turns JOIN submissions USING(turn_id,task_id) WHERE turn_id=?1 AND origin='native' AND phase='terminal'",
+        params![turn,status,now,reason,answer],|r|r.get::<_,bool>(0)).optional().map_err(err)?;
+    match matched {
+        Some(false) => Err("Conflicting terminal receipt".into()),
+        _ => Ok(matched.is_some()),
+    }
+}
