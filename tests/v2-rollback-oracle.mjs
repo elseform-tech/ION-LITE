@@ -17,6 +17,19 @@ try {
   const crate = join(scratch,'crates/ion-storage')
   copyFileSync(join(scratch,'Cargo.lock'),join(crate,'Cargo.lock'))
   copyFileSync(join(import.meta.dirname,'v2-reader.rs'),join(crate,'src/main.rs'))
+  if (process.argv[2] === '--fetch') {
+    step = 'fetch archived dependencies'
+    execFileSync('cargo',['fetch'],{...options,cwd:crate,stdio:'inherit'})
+  } else {
+    verify(crate)
+  }
+} catch {
+  throw new Error('SQLite v2 oracle failed to '+step)
+} finally {
+  rmSync(scratch,{recursive:true,force:true})
+}
+
+function verify(crate) {
   step = 'build archived reader offline'
   const target = join(scratch,'target')
   execFileSync('cargo',['build','--offline','--bin','ion-storage','--target-dir',target],{...options,cwd:crate})
@@ -26,8 +39,4 @@ try {
     {...options,env:{...process.env,TMPDIR:scratch,ION_V2_ORACLE:reader}})
   if (!existsSync(join(scratch,'verified-before')) || !existsSync(join(scratch,'verified'))) throw new Error()
   console.log('Archived v2 reader verified two opens before and after edits with unchanged database bytes.')
-} catch {
-  throw new Error('SQLite v2 oracle failed to '+step)
-} finally {
-  rmSync(scratch,{recursive:true,force:true})
 }
